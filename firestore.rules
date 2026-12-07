@@ -11,6 +11,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidLinkSubmissionId(id) {
+      return id is string && id.size() >= 24 && id.size() <= 128 && id.matches('^web_[a-zA-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -41,6 +45,18 @@ service cloud.firestore {
              data.gradeScore is number && data.gradeScore >= 0 && data.gradeScore <= 10 &&
              data.answers is list && data.answers.size() <= 50 &&
              (data.answers.size() == 0 || data.answers[0] is map);
+    }
+
+    function isValidLinkSubmission(data) {
+      return data.studentInfo is string && data.studentInfo.size() >= 3 && data.studentInfo.size() <= 120 &&
+             (data.status == 'in_progress' || data.status == 'completed') &&
+             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 50 &&
+             data.answeredCount is int && data.answeredCount >= 0 && data.answeredCount <= data.totalQuestions &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= data.answeredCount &&
+             data.gradeScore is number && data.gradeScore >= 0 && data.gradeScore <= 10 &&
+             data.answers is list && data.answers.size() <= 50 &&
+             (data.answers.size() == 0 || data.answers[0] is map) &&
+             data.source is string && data.source.size() >= 1 && data.source.size() <= 40;
     }
 
     function isValidAdminConfig(data) {
@@ -128,6 +144,36 @@ service cloud.firestore {
                        );
 
       allow delete: if isSignedIn() && isValidId(submissionId) && (isAdmin() || existing().userId == request.auth.uid);
+    }
+
+    match /link_submissions/{submissionId} {
+      // Zero PII read exposure: only verified global admin can view, list, or delete link submissions
+      allow get, list, delete: if isAdmin();
+
+      allow create: if isValidLinkSubmissionId(submissionId) &&
+                       incoming().keys().hasAll(['studentInfo', 'status', 'totalQuestions', 'answeredCount', 'correctCount', 'gradeScore', 'answers', 'source', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['studentInfo', 'status', 'totalQuestions', 'answeredCount', 'correctCount', 'gradeScore', 'answers', 'source', 'createdAt', 'updatedAt']) &&
+                       isValidLinkSubmission(incoming()) &&
+                       incoming().status == 'in_progress' &&
+                       incoming().answeredCount == 0 &&
+                       incoming().correctCount == 0 &&
+                       incoming().gradeScore >= 0 && incoming().gradeScore <= 0 &&
+                       incoming().answers.size() == 0 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isValidLinkSubmissionId(submissionId) &&
+                       isValidLinkSubmission(incoming()) &&
+                       incoming().studentInfo == existing().studentInfo &&
+                       incoming().totalQuestions == existing().totalQuestions &&
+                       incoming().source == existing().source &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         isAdmin() ||
+                         existing().status == 'in_progress'
+                       ) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'answeredCount', 'correctCount', 'gradeScore', 'answers', 'updatedAt']);
     }
 
     match /users/{userId}/settings/{settingId} {

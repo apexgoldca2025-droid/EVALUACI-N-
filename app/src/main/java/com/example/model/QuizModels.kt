@@ -40,6 +40,7 @@ data class QuizSubmission(
     val correctCount: Long = 0L,
     val gradeScore: Double = 0.0,
     val answers: List<AnswerRecord> = emptyList(),
+    val source: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

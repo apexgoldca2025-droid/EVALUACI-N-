@@ -518,6 +518,7 @@
       query,
       where,
       getDocs,
+      setDoc,
       addDoc,
       updateDoc,
       deleteDoc,
@@ -587,8 +588,10 @@
     let serverQuestions = [];
     let serverMaxUpdatedMs = 0;
     let serverQuestionsReady = false;
+    let appServerSubmissions = [];
+    let linkServerSubmissions = [];
     let serverSubmissions = [];
-    let submissionsUnsub = null;
+    let submissionsUnsubs = [];
 
     let resolveInitialServerLoad;
     const initialServerLoadPromise = new Promise((res) => {
@@ -651,10 +654,114 @@
 
     let currentSubmission = null;
     let currentRemoteSubmissionId = null;
+    let currentRemoteCollection = null;
+    let currentRemoteSynced = false;
     let currentIndex = 0;
     let activeQuestionsSnapshot = [];
     let locked = false;
     let editingQuestionId = null;
+
+    function generateLinkSubmissionId() {
+      if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        let hex = "";
+        for (let i = 0; i < bytes.length; i++) {
+          hex += bytes[i].toString(16).padStart(2, "0");
+        }
+        return `web_${hex}`;
+      }
+      const randA = Math.random().toString(16).slice(2).padEnd(12, "0");
+      const randB = Math.random().toString(16).slice(2).padEnd(12, "0");
+      return `web_${Date.now().toString(16)}${randA}${randB}`.slice(0, 36);
+    }
+
+    function toFirestoreAnswerValue(raw) {
+      return {
+        mapValue: {
+          fields: {
+            questionId: { stringValue: String(raw.questionId || "") },
+            questionText: { stringValue: String(raw.questionText || "") },
+            selectedIndex: { integerValue: String(Number(raw.selectedIndex || 0)) },
+            selectedText: { stringValue: String(raw.selectedText || "") },
+            correctIndex: { integerValue: String(Number(raw.correctIndex || 0)) },
+            correctText: { stringValue: String(raw.correctText || "") },
+            correct: { booleanValue: Boolean(raw.correct) }
+          }
+        }
+      };
+    }
+
+    async function createLinkSubmissionViaRest(linkId, studentInfo, totalQuestions) {
+      const docName = `projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents/link_submissions/${linkId}`;
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents:commit?key=${firebaseConfig.apiKey}`;
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          writes: [
+            {
+              update: {
+                name: docName,
+                fields: {
+                  studentInfo: { stringValue: String(studentInfo) },
+                  status: { stringValue: "in_progress" },
+                  totalQuestions: { integerValue: String(totalQuestions) },
+                  answeredCount: { integerValue: "0" },
+                  correctCount: { integerValue: "0" },
+                  gradeScore: { doubleValue: 0 },
+                  answers: { arrayValue: { values: [] } },
+                  source: { stringValue: "web_link" }
+                }
+              },
+              updateTransforms: [
+                { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+                { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+              ],
+              currentDocument: { exists: false }
+            }
+          ]
+        })
+      });
+      if (!resp.ok) {
+        throw new Error(`REST create HTTP ${resp.status}`);
+      }
+    }
+
+    async function updateLinkSubmissionViaRest(linkId, status, answeredCount, correctCount, gradeScore, rawAnswers) {
+      const docName = `projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents/link_submissions/${linkId}`;
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents:commit?key=${firebaseConfig.apiKey}`;
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          writes: [
+            {
+              update: {
+                name: docName,
+                fields: {
+                  status: { stringValue: status },
+                  answeredCount: { integerValue: String(answeredCount) },
+                  correctCount: { integerValue: String(correctCount) },
+                  gradeScore: { doubleValue: Number(gradeScore) },
+                  answers: { arrayValue: { values: rawAnswers.map(toFirestoreAnswerValue) } }
+                }
+              },
+              updateMask: {
+                fieldPaths: ["status", "answeredCount", "correctCount", "gradeScore", "answers"]
+              },
+              updateTransforms: [
+                { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+              ],
+              currentDocument: { exists: true }
+            }
+          ]
+        })
+      });
+      if (!resp.ok) {
+        throw new Error(`REST update HTTP ${resp.status}`);
+      }
+    }
 
     const views = {
       register: document.getElementById("viewRegister"),
@@ -797,7 +904,7 @@
         studentLabel.textContent = `Conectado: ${currentUser.email || currentUser.displayName || "Google"}`;
         studentBtn.textContent = "Cambiar cuenta";
       } else {
-        studentLabel.textContent = "Opcional: conecta Google para enviar tu nota al servidor";
+        studentLabel.textContent = "Tus datos y respuestas se guardan automáticamente en el servidor.";
         studentBtn.textContent = "Conectar Google";
       }
 
@@ -809,19 +916,19 @@
       if (isGlobalAdminUser(currentUser)) {
         statusEl.textContent = `Servidor conectado (${currentUser.email})`;
         statusEl.className = "pill ok";
-        helpEl.textContent = "Los cambios se guardan en el servidor para todos los dispositivos y enlaces.";
+        helpEl.textContent = "Viendo en tiempo real todas las respuestas de la app y de cualquier enlace compartido, además de las preguntas del servidor.";
         adminGoogleBtn.classList.add("hidden");
         adminSignOutBtn.classList.remove("hidden");
       } else if (currentUser) {
         statusEl.textContent = `Cuenta conectada (${currentUser.email})`;
         statusEl.className = "pill warn";
-        helpEl.textContent = `Usa "Copiar enlace para alumnos" tras editar, o conecta ${ADMIN_EMAIL} para guardar en la nube.`;
+        helpEl.textContent = `Para ver respuestas globales de todos los enlaces, conecta ${ADMIN_EMAIL} o abre Panel Administrador en la app Android.`;
         adminGoogleBtn.classList.remove("hidden");
         adminSignOutBtn.classList.remove("hidden");
       } else {
-        statusEl.textContent = "Modo enlace directo";
+        statusEl.textContent = "Respuestas de alumnos activas";
         statusEl.className = "pill warn";
-        helpEl.textContent = `Al guardar cambios aquí, usa "Copiar enlace" para enviarlo con tus preguntas actualizadas (o conecta ${ADMIN_EMAIL} para nube).`;
+        helpEl.textContent = `Los alumnos guardan sus datos en el servidor automáticamente. Para ver todas las notas desde otro teléfono, conecta ${ADMIN_EMAIL} aquí (autoriza este dominio en Firebase Console) o abre la app Android.`;
         adminGoogleBtn.classList.remove("hidden");
         adminSignOutBtn.classList.add("hidden");
       }
@@ -954,11 +1061,44 @@
       }
     );
 
-    function subscribeSubmissionsForUser(user) {
-      if (submissionsUnsub) {
-        submissionsUnsub();
-        submissionsUnsub = null;
+    function mapServerSubmissionDoc(d, collectionName) {
+      const data = d.data();
+      return {
+        id: d.id,
+        collectionName,
+        source: data.source || (collectionName === "link_submissions" ? "web_link" : "app"),
+        studentInfo: data.studentInfo || "",
+        status: data.status === "completed" ? "Completado" : "En curso",
+        totalQuestions: data.totalQuestions || 0,
+        correctCount: data.correctCount || 0,
+        gradeScore: Number(data.gradeScore || 0),
+        answers: Array.isArray(data.answers)
+          ? data.answers.map((a) => ({
+              question: a.questionText || a.question || "",
+              selected: a.selectedText || a.selected || "",
+              correctOption: a.correctText || a.correctOption || "",
+              correct: Boolean(a.correct)
+            }))
+          : [],
+        createdAtMs: data.createdAt && data.createdAt.toMillis ? data.createdAt.toMillis() : 0
+      };
+    }
+
+    function mergeAndRenderServerSubmissions() {
+      serverSubmissions = [...appServerSubmissions, ...linkServerSubmissions]
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      if (!views.adminDash.classList.contains("hidden")) {
+        renderAdminDashboard();
       }
+    }
+
+    function subscribeSubmissionsForUser(user) {
+      submissionsUnsubs.forEach((unsub) => {
+        try { unsub(); } catch {}
+      });
+      submissionsUnsubs = [];
+      appServerSubmissions = [];
+      linkServerSubmissions = [];
       serverSubmissions = [];
       if (!user) {
         if (!views.adminDash.classList.contains("hidden")) {
@@ -966,44 +1106,43 @@
         }
         return;
       }
-      const q = isGlobalAdminUser(user)
-        ? collection(db, "submissions")
-        : query(collection(db, "submissions"), where("userId", "==", user.uid));
 
-      submissionsUnsub = onSnapshot(
-        q,
-        (snapshot) => {
-          serverSubmissions = snapshot.docs
-            .map((d) => {
-              const data = d.data();
-              return {
-                id: d.id,
-                studentInfo: data.studentInfo || "",
-                status: data.status === "completed" ? "Completado" : "En curso",
-                totalQuestions: data.totalQuestions || 0,
-                correctCount: data.correctCount || 0,
-                gradeScore: Number(data.gradeScore || 0),
-                answers: Array.isArray(data.answers)
-                  ? data.answers.map((a) => ({
-                      question: a.questionText || a.question || "",
-                      selected: a.selectedText || a.selected || "",
-                      correctOption: a.correctText || a.correctOption || "",
-                      correct: Boolean(a.correct)
-                    }))
-                  : [],
-                createdAtMs: data.createdAt && data.createdAt.toMillis ? data.createdAt.toMillis() : 0
-              };
-            })
-            .sort((a, b) => b.createdAtMs - a.createdAtMs);
-
-          if (!views.adminDash.classList.contains("hidden")) {
-            renderAdminDashboard();
+      if (isGlobalAdminUser(user)) {
+        const unsubApp = onSnapshot(
+          collection(db, "submissions"),
+          (snapshot) => {
+            appServerSubmissions = snapshot.docs.map((d) => mapServerSubmissionDoc(d, "submissions"));
+            mergeAndRenderServerSubmissions();
+          },
+          (err) => {
+            console.warn("Error leyendo calificaciones principales:", err);
           }
-        },
-        (err) => {
-          console.warn("Error leyendo calificaciones del servidor:", err);
-        }
-      );
+        );
+        const unsubLinks = onSnapshot(
+          collection(db, "link_submissions"),
+          (snapshot) => {
+            linkServerSubmissions = snapshot.docs.map((d) => mapServerSubmissionDoc(d, "link_submissions"));
+            mergeAndRenderServerSubmissions();
+          },
+          (err) => {
+            console.warn("Error leyendo respuestas de enlaces:", err);
+          }
+        );
+        submissionsUnsubs.push(unsubApp, unsubLinks);
+      } else {
+        const q = query(collection(db, "submissions"), where("userId", "==", user.uid));
+        const unsubMine = onSnapshot(
+          q,
+          (snapshot) => {
+            appServerSubmissions = snapshot.docs.map((d) => mapServerSubmissionDoc(d, "submissions"));
+            mergeAndRenderServerSubmissions();
+          },
+          (err) => {
+            console.warn("Error leyendo calificaciones del usuario:", err);
+          }
+        );
+        submissionsUnsubs.push(unsubMine);
+      }
     }
 
     onAuthStateChanged(auth, async (user) => {
@@ -1090,18 +1229,36 @@
       currentSubmission.status = isFinal ? "Completado" : "En curso";
       upsertLocalSubmission(currentSubmission);
 
-      if (currentRemoteSubmissionId && currentUser) {
+      if (currentRemoteSubmissionId && currentRemoteCollection) {
+        const statusStr = isFinal ? "completed" : "in_progress";
+        const rawAnswers = currentSubmission.answers.map((a) => a.raw);
         try {
-          await updateDoc(doc(db, "submissions", currentRemoteSubmissionId), {
-            status: isFinal ? "completed" : "in_progress",
-            answeredCount: currentSubmission.answers.length,
+          await updateDoc(doc(db, currentRemoteCollection, currentRemoteSubmissionId), {
+            status: statusStr,
+            answeredCount: rawAnswers.length,
             correctCount,
             gradeScore: currentSubmission.gradeScore,
-            answers: currentSubmission.answers.map((a) => a.raw),
+            answers: rawAnswers,
             updatedAt: serverTimestamp()
           });
+          currentRemoteSynced = true;
         } catch (err) {
-          console.warn("No se pudo sincronizar respuesta en el servidor:", err);
+          console.warn("Error SDK actualizando envío, intentando REST:", err);
+          if (currentRemoteCollection === "link_submissions") {
+            try {
+              await updateLinkSubmissionViaRest(
+                currentRemoteSubmissionId,
+                statusStr,
+                rawAnswers.length,
+                correctCount,
+                currentSubmission.gradeScore,
+                rawAnswers
+              );
+              currentRemoteSynced = true;
+            } catch (restErr) {
+              console.warn("Error REST actualizando respuesta:", restErr);
+            }
+          }
         }
       }
 
@@ -1113,7 +1270,7 @@
           document.getElementById("completedStudent").textContent = currentSubmission.studentInfo;
           document.getElementById("completedGrade").textContent = `${currentSubmission.gradeScore.toFixed(1)} / 10`;
           document.getElementById("completedCorrect").textContent = `${correctCount} de ${activeQuestionsSnapshot.length} correctas`;
-          document.getElementById("completedSyncNote").textContent = currentRemoteSubmissionId
+          document.getElementById("completedSyncNote").textContent = currentRemoteSynced
             ? "Tus respuestas y nota quedaron guardadas en el servidor."
             : "Respuestas registradas en este navegador.";
           showView("completed");
@@ -1149,6 +1306,8 @@
 
       activeQuestionsSnapshot = loadQuestions();
       currentRemoteSubmissionId = null;
+      currentRemoteCollection = null;
+      currentRemoteSynced = false;
 
       currentSubmission = {
         id: "sub_" + Date.now(),
@@ -1160,9 +1319,10 @@
         answers: []
       };
 
-      if (currentUser) {
-        btn.disabled = true;
-        try {
+      btn.disabled = true;
+      btn.textContent = "Registrando...";
+      try {
+        if (currentUser) {
           const docRef = await addDoc(collection(db, "submissions"), {
             userId: currentUser.uid,
             studentInfo: val,
@@ -1176,12 +1336,39 @@
             updatedAt: serverTimestamp()
           });
           currentRemoteSubmissionId = docRef.id;
+          currentRemoteCollection = "submissions";
           currentSubmission.id = docRef.id;
-        } catch (fbErr) {
-          console.warn("Error iniciando envío en Firestore:", fbErr);
-        } finally {
-          btn.disabled = false;
+          currentRemoteSynced = true;
+        } else {
+          const linkId = generateLinkSubmissionId();
+          try {
+            await setDoc(doc(db, "link_submissions", linkId), {
+              studentInfo: val,
+              status: "in_progress",
+              totalQuestions: activeQuestionsSnapshot.length,
+              answeredCount: 0,
+              correctCount: 0,
+              gradeScore: 0,
+              answers: [],
+              source: "web_link",
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            });
+          } catch (sdkErr) {
+            console.warn("Error SDK iniciando envío de enlace, intentando REST:", sdkErr);
+            await createLinkSubmissionViaRest(linkId, val, activeQuestionsSnapshot.length);
+          }
+          currentRemoteSubmissionId = linkId;
+          currentRemoteCollection = "link_submissions";
+          currentSubmission.id = linkId;
+          currentSubmission.source = "web_link";
+          currentRemoteSynced = true;
         }
+      } catch (fbErr) {
+        console.warn("Error iniciando envío en Firestore:", fbErr);
+      } finally {
+        btn.textContent = "Guardar";
+        btn.disabled = false;
       }
 
       currentIndex = 0;
@@ -1306,15 +1493,41 @@
         const meta = document.createElement("div");
         meta.style.fontSize = "0.85rem";
         meta.style.color = "var(--muted)";
-        meta.textContent = `${sub.status} · ${sub.answers.length}/${totalQ} resp.`;
+        const isWebLink = sub.source === "web_link" || String(sub.id || "").startsWith("web_");
+        meta.textContent = `${sub.status} · ${sub.answers.length}/${totalQ} resp.` + (isWebLink ? " · Enlace web" : "");
         left.append(title, meta);
+
+        const rightBox = document.createElement("div");
+        rightBox.style.display = "flex";
+        rightBox.style.alignItems = "center";
+        rightBox.style.gap = "8px";
 
         const badge = document.createElement("div");
         const scoreCls = sub.gradeScore >= 6 ? "score-high" : "score-low";
         badge.className = `score-badge ${scoreCls}`;
         badge.textContent = Number(sub.gradeScore).toFixed(1);
 
-        div.append(left, badge);
+        rightBox.appendChild(badge);
+        if (isGlobalAdminUser(currentUser)) {
+          const delSubBtn = document.createElement("button");
+          delSubBtn.type = "button";
+          delSubBtn.className = "icon-btn danger";
+          delSubBtn.style.padding = "6px 9px";
+          delSubBtn.style.fontSize = "0.8rem";
+          delSubBtn.textContent = "Borrar";
+          delSubBtn.onclick = async (e) => {
+            e.stopPropagation();
+            const col = sub.collectionName || (String(sub.id).startsWith("web_") ? "link_submissions" : "submissions");
+            try {
+              await deleteDoc(doc(db, col, sub.id));
+            } catch (err) {
+              alert("No se pudo eliminar: " + (err.message || err));
+            }
+          };
+          rightBox.appendChild(delSubBtn);
+        }
+
+        div.append(left, rightBox);
         div.onclick = () => {
           detail.classList.remove("hidden");
           detail.replaceChildren();
@@ -1566,8 +1779,11 @@
 
     async function clearServerSubmissions() {
       if (isGlobalAdminUser(currentUser)) {
-        const snap = await getDocs(collection(db, "submissions"));
-        const docs = snap.docs;
+        const [appSnap, linkSnap] = await Promise.all([
+          getDocs(collection(db, "submissions")),
+          getDocs(collection(db, "link_submissions"))
+        ]);
+        const docs = [...appSnap.docs, ...linkSnap.docs];
         for (let i = 0; i < docs.length; i += 400) {
           const batch = writeBatch(db);
           docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));

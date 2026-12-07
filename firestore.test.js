@@ -465,3 +465,92 @@ test("Shared /questions collection syncs published questions to all links while 
   await assertSucceeds(verifiedAdminDb.collection("questions").doc("q_draft").delete());
 });
 
+test("Shared /link_submissions accepts student web link responses while locking reads strictly to verified admin", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const verifiedAdminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  const linkId = "web_a1b2c3d4e5f6789012345678";
+  const t1 = new Date(Date.now() - 3000);
+  const t2 = new Date(Date.now() - 1000);
+
+  // Short or non-web_ ID fails
+  await assertFails(
+    unauthDb.collection("link_submissions").doc("short_id").set({
+      studentInfo: "5A - Sofía",
+      status: "in_progress",
+      totalQuestions: 4,
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      source: "web_link",
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Valid link submission creation and progress update succeeds without auth
+  await assertSucceeds(
+    unauthDb.collection("link_submissions").doc(linkId).set({
+      studentInfo: "5A - Sofía",
+      status: "in_progress",
+      totalQuestions: 4,
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      source: "web_link",
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  await assertSucceeds(
+    unauthDb.collection("link_submissions").doc(linkId).update({
+      status: "completed",
+      answeredCount: 1,
+      correctCount: 1,
+      gradeScore: 2.5,
+      answers: [
+        {
+          questionId: "q_1",
+          questionText: "Pregunta 1",
+          selectedIndex: 0,
+          selectedText: "Correcta",
+          correctIndex: 0,
+          correctText: "Correcta",
+          correct: true,
+        },
+      ],
+      updatedAt: t2,
+    })
+  );
+
+  // Terminal state lock prevents tampering after completion
+  await assertFails(
+    unauthDb.collection("link_submissions").doc(linkId).update({
+      correctCount: 4,
+      gradeScore: 10.0,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Unauthenticated and non-admin users CANNOT read, list, or delete link_submissions (zero PII leak)
+  await assertFails(unauthDb.collection("link_submissions").get());
+  await assertFails(unauthDb.collection("link_submissions").doc(linkId).get());
+  await assertFails(aliceDb.collection("link_submissions").get());
+  await assertFails(aliceDb.collection("link_submissions").doc(linkId).delete());
+
+  // Verified admin can list, inspect, and delete link_submissions
+  await assertSucceeds(verifiedAdminDb.collection("link_submissions").get());
+  await assertSucceeds(verifiedAdminDb.collection("link_submissions").doc(linkId).get());
+  await assertSucceeds(verifiedAdminDb.collection("link_submissions").doc(linkId).delete());
+});
+
+

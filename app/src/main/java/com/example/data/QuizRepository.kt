@@ -18,6 +18,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -51,31 +52,63 @@ class QuizRepository(
 
     fun observeSubmissions(userId: String, includeGlobal: Boolean): Flow<List<QuizSubmission>> = flow {
         require(userId.isNotBlank()) { "El usuario debe estar autenticado." }
-        val query = if (includeGlobal) {
-            db.collection("submissions")
-        } else {
-            db.collection("submissions").whereEqualTo("userId", userId)
-        }
-        emitAll(
-            query.snapshots()
+        if (includeGlobal) {
+            val appSubmissionsFlow = db.collection("submissions")
+                .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
                         QuizSubmission::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                    )
                 }
-                .catch { error ->
+            val linkSubmissionsFlow = db.collection("link_submissions")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        QuizSubmission::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).map { sub ->
+                        if (sub.source.isBlank()) sub.copy(source = "web_link") else sub
+                    }
+                }
+            emitAll(
+                combine(appSubmissionsFlow, linkSubmissionsFlow) { appList, linkList ->
+                    (appList + linkList).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }.catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, "submissions")
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, "submissions+link_submissions")
                     }
                     throw error
                 }
-        )
+            )
+        } else {
+            val query = db.collection("submissions").whereEqualTo("userId", userId)
+            emitAll(
+                query.snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            QuizSubmission::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                    }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val exceptionToLog = firestoreError ?: (error as? Exception)
+                        if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                            handleFirestoreError(exceptionToLog, OperationType.LIST, "submissions")
+                        }
+                        throw error
+                    }
+            )
+        }
     }
 
     fun observeSharedQuestions(): Flow<List<QuizQuestion>> = flow {
@@ -276,11 +309,12 @@ class QuizRepository(
     }
 
     suspend fun deleteSubmission(submissionId: String): Result<Unit> {
-        val docPath = "submissions/$submissionId"
+        val collectionName = if (submissionId.startsWith("web_")) "link_submissions" else "submissions"
+        val docPath = "$collectionName/$submissionId"
         return try {
             requireUserId()
             require(submissionId.isNotBlank()) { "ID inválido." }
-            db.collection("submissions").document(submissionId).delete().await()
+            db.collection(collectionName).document(submissionId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -377,7 +411,8 @@ class QuizRepository(
                 val batch = db.batch()
                 chunk.forEach { id ->
                     if (id.isNotBlank()) {
-                        batch.delete(db.collection("submissions").document(id))
+                        val col = if (id.startsWith("web_")) "link_submissions" else "submissions"
+                        batch.delete(db.collection(col).document(id))
                     }
                 }
                 batch.commit().await()

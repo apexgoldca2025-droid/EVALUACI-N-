@@ -504,6 +504,19 @@ private fun SubmissionsTab(
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
+                                        if (submission.source == "web_link" || submission.id.startsWith("web_")) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                                shape = RoundedCornerShape(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Enlace web",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
                                         Text(
                                             text = "${submission.answeredCount}/${submission.totalQuestions} resp. · $dateText",
                                             style = MaterialTheme.typography.labelSmall,

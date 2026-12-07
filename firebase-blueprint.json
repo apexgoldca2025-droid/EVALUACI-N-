@@ -62,6 +62,68 @@
         "updatedAt"
       ]
     },
+    "LinkSubmission": {
+      "title": "LinkSubmission",
+      "description": "Write-only student quiz registration and answers submitted from shared web links, readable only by the verified admin.",
+      "type": "object",
+      "properties": {
+        "studentInfo": {
+          "type": "string",
+          "description": "Single-bar student registration entry (grado, nombre y apellido)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["in_progress", "completed"],
+          "description": "Lifecycle status of the quiz submission."
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "description": "Total number of questions in the quiz."
+        },
+        "answeredCount": {
+          "type": "integer",
+          "description": "Number of questions answered so far."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Number of questions answered correctly."
+        },
+        "gradeScore": {
+          "type": "number",
+          "description": "Calculated grade on a 0.0 to 10.0 scale."
+        },
+        "answers": {
+          "type": "array",
+          "description": "Ordered list of recorded question answers."
+        },
+        "source": {
+          "type": "string",
+          "description": "Submission origin tag (e.g. web_link)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when quiz started (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest answer update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "studentInfo",
+        "status",
+        "totalQuestions",
+        "answeredCount",
+        "correctCount",
+        "gradeScore",
+        "answers",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "AdminConfig": {
       "title": "AdminConfig",
       "description": "Hashed administrator PIN protecting access to the Admin Panel.",
@@ -144,6 +206,10 @@
     "/submissions/{submissionId}": {
       "schema": { "$ref": "#/entities/QuizSubmission" },
       "description": "Live student quiz submissions visible to the session owner and global admin."
+    },
+    "/link_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/LinkSubmission" },
+      "description": "Student quiz submissions sent directly from shared web links, strictly readable and manageable only by the verified admin."
     },
     "/users/{userId}/settings/{settingId}": {
       "schema": { "$ref": "#/entities/AdminConfig" },
