@@ -342,3 +342,126 @@ test("User-scoped admin PIN settings and custom questions enforce strict ownersh
     bobDb.collection("users").doc(ALICE_UID).collection("questions").get()
   );
 });
+
+test("Shared /questions collection syncs published questions to all links while locking writes to verified admin", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const spoofAdminDb = testEnv
+    .authenticatedContext("spoof_admin", {
+      email: ADMIN_EMAIL,
+      email_verified: false,
+    })
+    .firestore();
+  const verifiedAdminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  const t1 = new Date(Date.now() - 3000);
+  const t2 = new Date(Date.now() - 1000);
+
+  // Non-admin and spoofed admin cannot create shared questions
+  await assertFails(
+    aliceDb.collection("questions").doc("q_1").set({
+      prompt: "¿Qué es la hipoxia?",
+      options: ["Falta de oxígeno", "Exceso de presión", "Mareo leve", "Frío extremo"],
+      correctIndex: 0,
+      category: "Fisiología",
+      orderIndex: 0,
+      published: true,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+  await assertFails(
+    spoofAdminDb.collection("questions").doc("q_1").set({
+      prompt: "¿Qué es la hipoxia?",
+      options: ["Falta de oxígeno", "Exceso de presión", "Mareo leve", "Frío extremo"],
+      correctIndex: 0,
+      category: "Fisiología",
+      orderIndex: 0,
+      published: true,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Verified admin creates a published question and an unpublished draft
+  await assertSucceeds(
+    verifiedAdminDb.collection("questions").doc("q_1").set({
+      prompt: "¿Qué es la hipoxia?",
+      options: ["Falta de oxígeno", "Exceso de presión", "Mareo leve", "Frío extremo"],
+      correctIndex: 0,
+      category: "Fisiología",
+      orderIndex: 0,
+      published: true,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+  await assertSucceeds(
+    verifiedAdminDb.collection("questions").doc("q_draft").set({
+      prompt: "Borrador interno de evaluación",
+      options: ["Opción A", "Opción B", "Opción C", "Opción D"],
+      correctIndex: 1,
+      category: "Fisiología",
+      orderIndex: 1,
+      published: false,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Shadow update with ghost field fails even for verified admin
+  await assertFails(
+    verifiedAdminDb.collection("questions").doc("q_shadow").set({
+      prompt: "Pregunta con campo extra",
+      options: ["A", "B", "C", "D"],
+      correctIndex: 0,
+      category: "General",
+      orderIndex: 2,
+      published: true,
+      extraSecret: "ghost",
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Published query succeeds across web links (unauth) and student devices (Alice)
+  await assertSucceeds(
+    unauthDb.collection("questions").where("published", "==", true).get()
+  );
+  await assertSucceeds(
+    aliceDb.collection("questions").where("published", "==", true).get()
+  );
+
+  // Unfiltered list or unpublished draft access fails for non-admins
+  await assertFails(unauthDb.collection("questions").get());
+  await assertFails(aliceDb.collection("questions").doc("q_draft").get());
+
+  // Non-admin cannot update or delete shared questions
+  await assertFails(
+    aliceDb.collection("questions").doc("q_1").update({
+      prompt: "Modificado por alumno",
+      updatedAt: t2,
+    })
+  );
+  await assertFails(aliceDb.collection("questions").doc("q_1").delete());
+
+  // Verified admin can edit and delete shared questions
+  await assertSucceeds(
+    verifiedAdminDb.collection("questions").doc("q_1").update({
+      prompt: "¿Cuál es la causa principal de la hipoxia hipóxica?",
+      options: ["Disminución de presión parcial de oxígeno", "Exceso de CO2", "Deshidratación", "Fatiga muscular"],
+      correctIndex: 0,
+      category: "Fisiología",
+      orderIndex: 0,
+      published: true,
+      updatedAt: t2,
+    })
+  );
+  await assertSucceeds(verifiedAdminDb.collection("questions").doc("q_draft").delete());
+});
+

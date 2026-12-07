@@ -78,6 +78,32 @@ class QuizRepository(
         )
     }
 
+    fun observeSharedQuestions(): Flow<List<QuizQuestion>> = flow {
+        val path = "questions"
+        emitAll(
+            db.collection("questions")
+                .whereEqualTo("published", true)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        QuizQuestion::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.orderIndex }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
     fun observeCustomQuestions(userId: String): Flow<List<QuizQuestion>> = flow {
         require(userId.isNotBlank()) { "El usuario debe estar autenticado." }
         val path = "users/$userId/questions"
@@ -390,6 +416,118 @@ class QuizRepository(
                         "correctIndex" to q.correctIndex.coerceIn(0, 3),
                         "category" to q.category.trim().ifEmpty { "General" }.take(60),
                         "orderIndex" to idx.coerceIn(0, 200),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, basePath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveSharedQuestion(
+        questionId: String?,
+        prompt: String,
+        options: List<String>,
+        correctIndex: Int,
+        category: String,
+        orderIndex: Int
+    ): Result<Unit> {
+        var docPath = "questions"
+        return try {
+            requireUserId()
+            val cleanPrompt = prompt.trim()
+            val cleanCategory = category.trim().ifEmpty { "General" }.take(60)
+            val cleanOptions = options.map { it.trim() }
+            require(cleanPrompt.length in 3..300) { "La pregunta debe tener entre 3 y 300 caracteres." }
+            require(cleanOptions.size == 4 && cleanOptions.all { it.length in 1..150 }) {
+                "Debes completar las 4 opciones (1 a 150 caracteres cada una)."
+            }
+            require(correctIndex in 0..3) { "Selecciona la respuesta correcta." }
+
+            val collection = db.collection("questions")
+            if (questionId.isNullOrBlank()) {
+                val docRef = collection.document()
+                docPath = docRef.path
+                docRef.set(
+                    mapOf(
+                        "prompt" to cleanPrompt,
+                        "options" to cleanOptions,
+                        "correctIndex" to correctIndex,
+                        "category" to cleanCategory,
+                        "orderIndex" to orderIndex.coerceIn(0, 200),
+                        "published" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val docRef = collection.document(questionId)
+                docPath = docRef.path
+                docRef.update(
+                    mapOf(
+                        "prompt" to cleanPrompt,
+                        "options" to cleanOptions,
+                        "correctIndex" to correctIndex,
+                        "category" to cleanCategory,
+                        "orderIndex" to orderIndex.coerceIn(0, 200),
+                        "published" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSharedQuestion(questionId: String): Result<Unit> {
+        val docPath = "questions/$questionId"
+        return try {
+            requireUserId()
+            require(questionId.isNotBlank()) { "ID inválido." }
+            db.collection("questions").document(questionId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun replaceAllSharedQuestions(questions: List<QuizQuestion>): Result<Unit> {
+        val basePath = "questions"
+        return try {
+            requireUserId()
+            val collection = db.collection("questions")
+            val existing = collection.get().await()
+
+            val batch = db.batch()
+            existing.documents.forEach { doc ->
+                batch.delete(doc.reference)
+            }
+            questions.forEachIndexed { idx, q ->
+                val docRef = collection.document("q_${idx + 1}_${System.currentTimeMillis()}")
+                batch.set(
+                    docRef,
+                    mapOf(
+                        "prompt" to q.prompt.trim(),
+                        "options" to q.options.map { it.trim() },
+                        "correctIndex" to q.correctIndex.coerceIn(0, 3),
+                        "category" to q.category.trim().ifEmpty { "General" }.take(60),
+                        "orderIndex" to idx.coerceIn(0, 200),
+                        "published" to true,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )

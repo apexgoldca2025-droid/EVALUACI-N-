@@ -58,7 +58,35 @@ service cloud.firestore {
              data.options[3] is string && data.options[3].size() >= 1 && data.options[3].size() <= 150 &&
              data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3 &&
              data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
-             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 200;
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 200 &&
+             (!('published' in data) || data.published is bool);
+    }
+
+    function isValidSharedQuestion(data) {
+      return isValidQuestion(data) &&
+             data.published is bool;
+    }
+
+    match /questions/{questionId} {
+      allow get: if isValidId(questionId) && (isAdmin() || existing().published == true);
+      allow list: if isAdmin() || existing().published == true;
+
+      allow create: if isAdmin() &&
+                       isValidId(questionId) &&
+                       incoming().keys().hasAll(['prompt', 'options', 'correctIndex', 'category', 'orderIndex', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['prompt', 'options', 'correctIndex', 'category', 'orderIndex', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidSharedQuestion(incoming()) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isAdmin() &&
+                       isValidId(questionId) &&
+                       isValidSharedQuestion(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['prompt', 'options', 'correctIndex', 'category', 'orderIndex', 'published', 'updatedAt']) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow delete: if isAdmin() && isValidId(questionId);
     }
 
     match /submissions/{submissionId} {
@@ -135,7 +163,7 @@ service cloud.firestore {
                        isValidId(questionId) &&
                        request.auth.uid == userId &&
                        incoming().keys().hasAll(['prompt', 'options', 'correctIndex', 'category', 'orderIndex', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['prompt', 'options', 'correctIndex', 'category', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['prompt', 'options', 'correctIndex', 'category', 'orderIndex', 'published', 'createdAt', 'updatedAt']) &&
                        isValidQuestion(incoming()) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
@@ -146,7 +174,7 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        isValidQuestion(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['prompt', 'options', 'correctIndex', 'category', 'orderIndex', 'updatedAt']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['prompt', 'options', 'correctIndex', 'category', 'orderIndex', 'published', 'updatedAt']) &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
     }
   }

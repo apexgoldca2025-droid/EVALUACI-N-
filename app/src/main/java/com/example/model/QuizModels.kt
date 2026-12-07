@@ -58,6 +58,7 @@ data class QuizQuestion(
     val correctIndex: Int = 0,
     val category: String = "General",
     val orderIndex: Int = 0,
+    val published: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

@@ -101,7 +101,7 @@ class QuizViewModel(
             )
 
     val customQuestionsState: StateFlow<UiState<List<QuizQuestion>>> =
-        repository.observeCustomQuestions(currentUserId)
+        repository.observeSharedQuestions()
             .map<List<QuizQuestion>, UiState<List<QuizQuestion>>> { UiState.Success(it) }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
@@ -408,13 +408,19 @@ class QuizViewModel(
         correctIndex: Int,
         category: String
     ) {
-        val currentCustom = (customQuestionsState.value as? UiState.Success)?.data.orEmpty()
+        if (!isGlobalAdmin) {
+            _uiState.update {
+                it.copy(adminFeedbackMessage = "Solo la cuenta docente principal puede modificar las preguntas del servidor.")
+            }
+            return
+        }
+        val currentShared = (customQuestionsState.value as? UiState.Success)?.data.orEmpty()
         val cleanPrompt = prompt.trim()
         val cleanCategory = category.trim().ifEmpty { "General" }.take(60)
         val cleanOptions = options.map { it.trim() }
 
         viewModelScope.launch {
-            if (currentCustom.isEmpty()) {
+            if (currentShared.isEmpty()) {
                 val baseList = DefaultQuestions.list.toMutableList()
                 val editedIdx = if (questionId != null) baseList.indexOfFirst { it.id == questionId } else -1
                 if (editedIdx >= 0) {
@@ -422,7 +428,8 @@ class QuizViewModel(
                         prompt = cleanPrompt,
                         options = cleanOptions,
                         correctIndex = correctIndex,
-                        category = cleanCategory
+                        category = cleanCategory,
+                        published = true
                     )
                 } else {
                     baseList.add(
@@ -432,13 +439,14 @@ class QuizViewModel(
                             options = cleanOptions,
                             correctIndex = correctIndex,
                             category = cleanCategory,
-                            orderIndex = baseList.size
+                            orderIndex = baseList.size,
+                            published = true
                         )
                     )
                 }
-                repository.replaceAllCustomQuestions(currentUserId, baseList)
+                repository.replaceAllSharedQuestions(baseList)
                     .onSuccess {
-                        _uiState.update { it.copy(adminFeedbackMessage = "Pregunta guardada.") }
+                        _uiState.update { it.copy(adminFeedbackMessage = "Pregunta guardada en el servidor para todos los enlaces.") }
                     }
                     .onFailure { err ->
                         _uiState.update {
@@ -447,12 +455,11 @@ class QuizViewModel(
                     }
             } else {
                 val orderIndex = if (questionId == null) {
-                    currentCustom.size
+                    currentShared.size
                 } else {
-                    currentCustom.firstOrNull { it.id == questionId }?.orderIndex ?: currentCustom.size
+                    currentShared.firstOrNull { it.id == questionId }?.orderIndex ?: currentShared.size
                 }
-                repository.saveCustomQuestion(
-                    userId = currentUserId,
+                repository.saveSharedQuestion(
                     questionId = questionId,
                     prompt = cleanPrompt,
                     options = cleanOptions,
@@ -460,7 +467,7 @@ class QuizViewModel(
                     category = cleanCategory,
                     orderIndex = orderIndex
                 ).onSuccess {
-                    _uiState.update { it.copy(adminFeedbackMessage = "Pregunta guardada.") }
+                    _uiState.update { it.copy(adminFeedbackMessage = "Pregunta guardada en el servidor para todos los enlaces.") }
                 }.onFailure { err ->
                     _uiState.update {
                         it.copy(adminFeedbackMessage = err.localizedMessage ?: "Error al guardar la pregunta.")
@@ -471,8 +478,14 @@ class QuizViewModel(
     }
 
     fun deleteCustomQuestion(questionId: String) {
-        val currentCustom = (customQuestionsState.value as? UiState.Success)?.data.orEmpty()
-        val activeList = if (currentCustom.isNotEmpty()) currentCustom else DefaultQuestions.list
+        if (!isGlobalAdmin) {
+            _uiState.update {
+                it.copy(adminFeedbackMessage = "Solo la cuenta docente principal puede modificar las preguntas del servidor.")
+            }
+            return
+        }
+        val currentShared = (customQuestionsState.value as? UiState.Success)?.data.orEmpty()
+        val activeList = if (currentShared.isNotEmpty()) currentShared else DefaultQuestions.list
         if (activeList.size <= 1) {
             _uiState.update {
                 it.copy(adminFeedbackMessage = "El quiz debe tener al menos 1 pregunta.")
@@ -481,11 +494,11 @@ class QuizViewModel(
         }
 
         viewModelScope.launch {
-            if (currentCustom.isEmpty()) {
+            if (currentShared.isEmpty()) {
                 val remaining = DefaultQuestions.list.filterNot { it.id == questionId }
-                repository.replaceAllCustomQuestions(currentUserId, remaining)
+                repository.replaceAllSharedQuestions(remaining)
                     .onSuccess {
-                        _uiState.update { it.copy(adminFeedbackMessage = "Pregunta eliminada.") }
+                        _uiState.update { it.copy(adminFeedbackMessage = "Pregunta eliminada del servidor.") }
                     }
                     .onFailure { err ->
                         _uiState.update {
@@ -493,9 +506,9 @@ class QuizViewModel(
                         }
                     }
             } else {
-                repository.deleteCustomQuestion(currentUserId, questionId)
+                repository.deleteSharedQuestion(questionId)
                     .onSuccess {
-                        _uiState.update { it.copy(adminFeedbackMessage = "Pregunta eliminada.") }
+                        _uiState.update { it.copy(adminFeedbackMessage = "Pregunta eliminada del servidor.") }
                     }
                     .onFailure { err ->
                         _uiState.update {
@@ -526,11 +539,17 @@ class QuizViewModel(
     }
 
     fun resetDefaultQuestions() {
+        if (!isGlobalAdmin) {
+            _uiState.update {
+                it.copy(adminFeedbackMessage = "Solo la cuenta docente principal puede restablecer las preguntas del servidor.")
+            }
+            return
+        }
         viewModelScope.launch {
-            repository.replaceAllCustomQuestions(currentUserId, DefaultQuestions.list)
+            repository.replaceAllSharedQuestions(DefaultQuestions.list)
                 .onSuccess {
                     _uiState.update {
-                        it.copy(adminFeedbackMessage = "Preguntas restablecidas a las 4 originales.")
+                        it.copy(adminFeedbackMessage = "Preguntas restablecidas en el servidor a las 4 originales.")
                     }
                 }
                 .onFailure { err ->
@@ -545,7 +564,11 @@ class QuizViewModel(
         val submissions = (submissionsState.value as? UiState.Success)?.data.orEmpty()
         viewModelScope.launch {
             val delRes = repository.deleteAllSubmissions(submissions.map { it.id })
-            val qRes = repository.replaceAllCustomQuestions(currentUserId, DefaultQuestions.list)
+            val qRes = if (isGlobalAdmin) {
+                repository.replaceAllSharedQuestions(DefaultQuestions.list)
+            } else {
+                Result.success(Unit)
+            }
             if (delRes.isSuccess && qRes.isSuccess) {
                 _uiState.update {
                     it.copy(adminFeedbackMessage = "Todos los datos fueron restablecidos.")

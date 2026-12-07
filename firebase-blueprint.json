@@ -109,6 +109,10 @@
           "type": "integer",
           "description": "Sort order in the quiz."
         },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the question is live and visible on all student forms and links."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -126,12 +130,17 @@
         "correctIndex",
         "category",
         "orderIndex",
+        "published",
         "createdAt",
         "updatedAt"
       ]
     }
   },
   "firestore": {
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/QuizQuestion" },
+      "description": "Shared published quiz questions managed by the administrator and synced across all student links and devices."
+    },
     "/submissions/{submissionId}": {
       "schema": { "$ref": "#/entities/QuizSubmission" },
       "description": "Live student quiz submissions visible to the session owner and global admin."
@@ -142,7 +151,7 @@
     },
     "/users/{userId}/questions/{questionId}": {
       "schema": { "$ref": "#/entities/QuizQuestion" },
-      "description": "Customizable quiz questions owned by the administrator."
+      "description": "Legacy per-user customizable quiz questions."
     }
   }
 }

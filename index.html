@@ -65,6 +65,7 @@
       padding: 16px 20px;
       position: relative;
       z-index: 1;
+      gap: 10px;
     }
 
     .brand {
@@ -169,6 +170,14 @@
       font-weight: 600;
       display: inline-block;
     }
+    .pill.ok {
+      background: var(--green-bg);
+      color: #14532d;
+    }
+    .pill.warn {
+      background: #fef3c7;
+      color: #92400e;
+    }
     .mono {
       font-family: "JetBrains Mono", monospace;
       font-weight: 700;
@@ -243,6 +252,17 @@
       color: var(--red);
       font-size: 0.9rem;
       margin: -4px 0 12px;
+    }
+
+    .server-box {
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
 
     .tabs {
@@ -326,6 +346,7 @@
 </head>
 <body>
   <div class="quiz-watermark" aria-hidden="true"></div>
+
   <header>
     <div class="brand">Evaluación</div>
     <button id="adminToggleBtn" class="icon-btn" type="button">Panel Administrador</button>
@@ -334,7 +355,10 @@
   <main>
     <!-- Registration View -->
     <section id="viewRegister" class="card">
-      <h1>Evaluación</h1>
+      <div class="progress-wrap" style="margin-bottom:14px;">
+        <h1 style="margin:0;">Evaluación</h1>
+        <span id="regSyncPill" class="pill">4 preguntas</span>
+      </div>
       <input
         id="studentInput"
         class="input-field"
@@ -345,6 +369,10 @@
       />
       <p id="regError" class="error-msg hidden"></p>
       <button id="saveStartBtn" class="btn-primary" type="button">Guardar</button>
+      <div id="studentGoogleBar" style="margin-top:12px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+        <span id="studentAuthLabel" style="font-size:0.84rem; color:var(--muted);"></span>
+        <button id="studentSignInBtn" class="icon-btn" type="button" style="font-size:0.82rem; padding:6px 10px;">Conectar Google</button>
+      </div>
     </section>
 
     <!-- Quiz View -->
@@ -368,6 +396,7 @@
         <div id="completedGrade" class="mono" style="font-size:2rem; margin:6px 0;"></div>
         <div id="completedCorrect" style="color:var(--muted);"></div>
       </div>
+      <p id="completedSyncNote" style="font-size:0.86rem; color:var(--muted); margin-top:0;"></p>
       <button id="nextStudentBtn" class="btn-primary" type="button">Nuevo Estudiante</button>
     </section>
 
@@ -390,6 +419,17 @@
           <button id="openResetModalBtn" class="icon-btn danger" type="button">Restablecer datos</button>
           <button id="adminCloseBtn" class="icon-btn" type="button">Cerrar Panel</button>
         </div>
+      </div>
+
+      <div id="adminServerBox" class="server-box">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span id="adminServerStatus" class="pill warn">Sin conectar al servidor</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button id="adminGoogleBtn" class="icon-btn" type="button">Conectar Google (Admin)</button>
+            <button id="adminSignOutBtn" class="icon-btn danger hidden" type="button">Salir Google</button>
+          </div>
+        </div>
+        <p id="adminServerHelp" style="margin:0; font-size:0.84rem; color:var(--muted);"></p>
       </div>
 
       <div class="tabs">
@@ -457,35 +497,74 @@
     </div>
   </div>
 
-  <script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      query,
+      where,
+      getDocs,
+      addDoc,
+      updateDoc,
+      deleteDoc,
+      writeBatch,
+      onSnapshot,
+      serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const ADMIN_EMAIL = "belandrialfredo@gmail.com";
+    const FIRESTORE_DB_ID = "ai-studio-android-quizaula-9b36d3f6-0dbf-4dd4-9a53-031ca49c8c8a";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDa1TCXXQ9urCgpq5dQuewiLJCS07PfBNE",
+      authDomain: "gen-lang-client-0918239912.firebaseapp.com",
+      projectId: "gen-lang-client-0918239912",
+      storageBucket: "gen-lang-client-0918239912.firebasestorage.app",
+      messagingSenderId: "614717570844",
+      appId: "1:614717570844:android:f8eda34d415b3245f9c4d9"
+    };
+
     const DEFAULT_QUESTIONS = [
       {
-        id: "q1",
+        id: "def_q1",
         category: "Ciencias",
         prompt: "¿Cuál es el planeta más cercano al Sol en el sistema solar?",
         options: ["Venus", "Mercurio", "Marte", "Plutón"],
-        correctIndex: 1
+        correctIndex: 1,
+        orderIndex: 0
       },
       {
-        id: "q2",
+        id: "def_q2",
         category: "Historia",
         prompt: "¿En qué año llegó Cristóbal Colón por primera vez a América?",
         options: ["1492", "1498", "1482", "1502"],
-        correctIndex: 0
+        correctIndex: 0,
+        orderIndex: 1
       },
       {
-        id: "q3",
+        id: "def_q3",
         category: "Matemáticas",
         prompt: "¿Cuál es el resultado exacto de multiplicar 12 × 8?",
         options: ["86", "94", "96", "98"],
-        correctIndex: 2
+        correctIndex: 2,
+        orderIndex: 2
       },
       {
-        id: "q4",
+        id: "def_q4",
         category: "Geografía",
         prompt: "¿Cuál es el río más largo y caudaloso de América del Sur?",
         options: ["Río Orinoco", "Río Paraná", "Río Magdalena", "Río Amazonas"],
-        correctIndex: 3
+        correctIndex: 3,
+        orderIndex: 3
       }
     ];
 
@@ -493,7 +572,20 @@
     const STORAGE_QUESTIONS = "quizaula_questions_v1";
     const STORAGE_PIN = "quizaula_admin_pin_v1";
 
+    const fbApp = initializeApp(firebaseConfig);
+    const auth = getAuth(fbApp);
+    const db = getFirestore(fbApp, FIRESTORE_DB_ID);
+    const googleProvider = new GoogleAuthProvider();
+    googleProvider.setCustomParameters({ prompt: "select_account" });
+
+    let currentUser = null;
+    let serverQuestions = [];
+    let serverQuestionsReady = false;
+    let serverSubmissions = [];
+    let submissionsUnsub = null;
+
     let currentSubmission = null;
+    let currentRemoteSubmissionId = null;
     let currentIndex = 0;
     let activeQuestionsSnapshot = [];
     let locked = false;
@@ -513,24 +605,35 @@
       });
     }
 
+    function isGlobalAdminUser(user) {
+      return Boolean(user && user.email === ADMIN_EMAIL && user.emailVerified === true);
+    }
+
+    function cloneDefaults() {
+      return DEFAULT_QUESTIONS.map((q) => ({ ...q, options: [...q.options] }));
+    }
+
     function loadQuestions() {
+      if (serverQuestions.length > 0) {
+        return serverQuestions.map((q) => ({ ...q, options: [...q.options] }));
+      }
       try {
         const raw = localStorage.getItem(STORAGE_QUESTIONS);
-        if (!raw) return DEFAULT_QUESTIONS.map((q) => ({ ...q, options: [...q.options] }));
+        if (!raw) return cloneDefaults();
         const parsed = JSON.parse(raw);
-        return Array.isArray(parsed) && parsed.length > 0
-          ? parsed
-          : DEFAULT_QUESTIONS.map((q) => ({ ...q, options: [...q.options] }));
+        return Array.isArray(parsed) && parsed.length > 0 ? parsed : cloneDefaults();
       } catch {
-        return DEFAULT_QUESTIONS.map((q) => ({ ...q, options: [...q.options] }));
+        return cloneDefaults();
       }
     }
 
-    function saveQuestions(list) {
-      localStorage.setItem(STORAGE_QUESTIONS, JSON.stringify(list));
+    function cacheQuestionsLocally(list) {
+      try {
+        localStorage.setItem(STORAGE_QUESTIONS, JSON.stringify(list));
+      } catch {}
     }
 
-    function loadSubmissions() {
+    function loadLocalSubmissions() {
       try {
         return JSON.parse(localStorage.getItem(STORAGE_SUBMISSIONS) || "[]");
       } catch {
@@ -538,17 +641,180 @@
       }
     }
 
-    function saveSubmissions(list) {
-      localStorage.setItem(STORAGE_SUBMISSIONS, JSON.stringify(list));
+    function saveLocalSubmissions(list) {
+      try {
+        localStorage.setItem(STORAGE_SUBMISSIONS, JSON.stringify(list));
+      } catch {}
     }
 
-    function upsertSubmission(sub) {
-      const list = loadSubmissions();
+    function upsertLocalSubmission(sub) {
+      const list = loadLocalSubmissions();
       const idx = list.findIndex((s) => s.id === sub.id);
       if (idx >= 0) list[idx] = sub;
       else list.unshift(sub);
-      saveSubmissions(list);
+      saveLocalSubmissions(list);
     }
+
+    function updateRegPill() {
+      const list = loadQuestions();
+      const pill = document.getElementById("regSyncPill");
+      pill.textContent = serverQuestionsReady
+        ? `${list.length} preguntas · En línea`
+        : `${list.length} preguntas`;
+      pill.className = serverQuestionsReady ? "pill ok" : "pill";
+    }
+
+    function updateAuthUI() {
+      const studentLabel = document.getElementById("studentAuthLabel");
+      const studentBtn = document.getElementById("studentSignInBtn");
+      if (currentUser) {
+        studentLabel.textContent = `Conectado: ${currentUser.email || currentUser.displayName || "Google"}`;
+        studentBtn.textContent = "Cambiar cuenta";
+      } else {
+        studentLabel.textContent = "Opcional: conecta Google para enviar tu nota al servidor";
+        studentBtn.textContent = "Conectar Google";
+      }
+
+      const statusEl = document.getElementById("adminServerStatus");
+      const helpEl = document.getElementById("adminServerHelp");
+      const adminGoogleBtn = document.getElementById("adminGoogleBtn");
+      const adminSignOutBtn = document.getElementById("adminSignOutBtn");
+
+      if (isGlobalAdminUser(currentUser)) {
+        statusEl.textContent = `Servidor conectado (${currentUser.email})`;
+        statusEl.className = "pill ok";
+        helpEl.textContent = "Cada pregunta que agregues, edites o elimines se guarda en el servidor y se actualiza para todos los enlaces.";
+        adminGoogleBtn.classList.add("hidden");
+        adminSignOutBtn.classList.remove("hidden");
+      } else if (currentUser) {
+        statusEl.textContent = `Cuenta conectada sin permisos admin (${currentUser.email})`;
+        statusEl.className = "pill warn";
+        helpEl.textContent = `Inicia sesión con ${ADMIN_EMAIL} para guardar y sincronizar preguntas en el servidor para todos los enlaces.`;
+        adminGoogleBtn.classList.remove("hidden");
+        adminSignOutBtn.classList.remove("hidden");
+      } else {
+        statusEl.textContent = "Desconectado del servidor (solo lectura)";
+        statusEl.className = "pill warn";
+        helpEl.textContent = `Conecta Google con ${ADMIN_EMAIL} para guardar tus preguntas y ver todas las notas en el servidor.`;
+        adminGoogleBtn.classList.remove("hidden");
+        adminSignOutBtn.classList.add("hidden");
+      }
+    }
+
+    async function handleGoogleLogin() {
+      try {
+        await signInWithPopup(auth, googleProvider);
+      } catch (err) {
+        const code = err && err.code ? err.code : "";
+        if (code === "auth/unauthorized-domain") {
+          alert(
+            `Para iniciar sesión con Google desde "${window.location.hostname}", agrega este dominio una vez en Firebase Console > Authentication > Settings > Authorized domains.`
+          );
+        } else if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
+          alert("No se pudo iniciar sesión con Google: " + (err.message || code));
+        }
+      }
+    }
+
+    document.getElementById("studentSignInBtn").onclick = handleGoogleLogin;
+    document.getElementById("adminGoogleBtn").onclick = handleGoogleLogin;
+    document.getElementById("adminSignOutBtn").onclick = () => signOut(auth);
+
+    // Subscribe to shared live quiz questions for ALL users and shared links
+    const sharedQuestionsQuery = query(
+      collection(db, "questions"),
+      where("published", "==", true)
+    );
+    onSnapshot(
+      sharedQuestionsQuery,
+      (snapshot) => {
+        const loaded = snapshot.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              category: data.category || "General",
+              prompt: data.prompt || "",
+              options: Array.isArray(data.options) ? data.options.slice(0, 4) : ["", "", "", ""],
+              correctIndex: typeof data.correctIndex === "number" ? data.correctIndex : 0,
+              orderIndex: typeof data.orderIndex === "number" ? data.orderIndex : 0
+            };
+          })
+          .sort((a, b) => a.orderIndex - b.orderIndex);
+
+        serverQuestions = loaded;
+        serverQuestionsReady = true;
+        if (loaded.length > 0) {
+          cacheQuestionsLocally(loaded);
+        }
+        updateRegPill();
+        if (!views.adminDash.classList.contains("hidden")) {
+          renderQuestionsAdmin();
+        }
+      },
+      (err) => {
+        console.warn("Error leyendo preguntas del servidor:", err);
+        updateRegPill();
+      }
+    );
+
+    function subscribeSubmissionsForUser(user) {
+      if (submissionsUnsub) {
+        submissionsUnsub();
+        submissionsUnsub = null;
+      }
+      serverSubmissions = [];
+      if (!user) {
+        if (!views.adminDash.classList.contains("hidden")) {
+          renderAdminDashboard();
+        }
+        return;
+      }
+      const q = isGlobalAdminUser(user)
+        ? collection(db, "submissions")
+        : query(collection(db, "submissions"), where("userId", "==", user.uid));
+
+      submissionsUnsub = onSnapshot(
+        q,
+        (snapshot) => {
+          serverSubmissions = snapshot.docs
+            .map((d) => {
+              const data = d.data();
+              return {
+                id: d.id,
+                studentInfo: data.studentInfo || "",
+                status: data.status === "completed" ? "Completado" : "En curso",
+                totalQuestions: data.totalQuestions || 0,
+                correctCount: data.correctCount || 0,
+                gradeScore: Number(data.gradeScore || 0),
+                answers: Array.isArray(data.answers)
+                  ? data.answers.map((a) => ({
+                      question: a.questionText || a.question || "",
+                      selected: a.selectedText || a.selected || "",
+                      correctOption: a.correctText || a.correctOption || "",
+                      correct: Boolean(a.correct)
+                    }))
+                  : [],
+                createdAtMs: data.createdAt && data.createdAt.toMillis ? data.createdAt.toMillis() : 0
+              };
+            })
+            .sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+          if (!views.adminDash.classList.contains("hidden")) {
+            renderAdminDashboard();
+          }
+        },
+        (err) => {
+          console.warn("Error leyendo calificaciones del servidor:", err);
+        }
+      );
+    }
+
+    onAuthStateChanged(auth, (user) => {
+      currentUser = user;
+      updateAuthUI();
+      subscribeSubmissionsForUser(user);
+    });
 
     function renderQuestion() {
       const q = activeQuestionsSnapshot[currentIndex];
@@ -580,7 +846,7 @@
       });
     }
 
-    function handleAnswer(selectedIndex, btnEl) {
+    async function handleAnswer(selectedIndex, btnEl) {
       if (locked) return;
       locked = true;
 
@@ -590,11 +856,22 @@
 
       document.querySelectorAll(".option-btn").forEach((b) => (b.disabled = true));
 
-      currentSubmission.answers.push({
-        question: q.prompt,
-        selected: q.options[selectedIndex],
-        correctOption: q.options[q.correctIndex],
+      const record = {
+        questionId: q.id || `q_${currentIndex + 1}`,
+        questionText: q.prompt,
+        selectedIndex,
+        selectedText: q.options[selectedIndex],
+        correctIndex: q.correctIndex,
+        correctText: q.options[q.correctIndex] || "",
         correct: isCorrect
+      };
+
+      currentSubmission.answers.push({
+        question: record.questionText,
+        selected: record.selectedText,
+        correctOption: record.correctText,
+        correct: isCorrect,
+        raw: record
       });
 
       const correctCount = currentSubmission.answers.filter((a) => a.correct).length;
@@ -603,7 +880,22 @@
       currentSubmission.gradeScore = Math.round((correctCount / activeQuestionsSnapshot.length) * 100) / 10;
       const isFinal = currentIndex === activeQuestionsSnapshot.length - 1;
       currentSubmission.status = isFinal ? "Completado" : "En curso";
-      upsertSubmission(currentSubmission);
+      upsertLocalSubmission(currentSubmission);
+
+      if (currentRemoteSubmissionId && currentUser) {
+        try {
+          await updateDoc(doc(db, "submissions", currentRemoteSubmissionId), {
+            status: isFinal ? "completed" : "in_progress",
+            answeredCount: currentSubmission.answers.length,
+            correctCount,
+            gradeScore: currentSubmission.gradeScore,
+            answers: currentSubmission.answers.map((a) => a.raw),
+            updatedAt: serverTimestamp()
+          });
+        } catch (err) {
+          console.warn("No se pudo sincronizar respuesta en el servidor:", err);
+        }
+      }
 
       document.getElementById("progressFill").style.width = `${((currentIndex + 1) / activeQuestionsSnapshot.length) * 100}%`;
 
@@ -613,6 +905,9 @@
           document.getElementById("completedStudent").textContent = currentSubmission.studentInfo;
           document.getElementById("completedGrade").textContent = `${currentSubmission.gradeScore.toFixed(1)} / 10`;
           document.getElementById("completedCorrect").textContent = `${correctCount} de ${activeQuestionsSnapshot.length} correctas`;
+          document.getElementById("completedSyncNote").textContent = currentRemoteSubmissionId
+            ? "Tus respuestas y nota quedaron guardadas en el servidor."
+            : "Respuestas registradas localmente en este navegador.";
           showView("completed");
         } else {
           currentIndex += 1;
@@ -621,9 +916,10 @@
       }, 850);
     }
 
-    document.getElementById("saveStartBtn").onclick = () => {
+    document.getElementById("saveStartBtn").onclick = async () => {
       const input = document.getElementById("studentInput");
       const err = document.getElementById("regError");
+      const btn = document.getElementById("saveStartBtn");
       const val = input.value.trim();
       if (val.length < 3) {
         err.textContent = "Ingresa grado, nombre y apellido.";
@@ -632,6 +928,8 @@
       }
       err.classList.add("hidden");
       activeQuestionsSnapshot = loadQuestions();
+      currentRemoteSubmissionId = null;
+
       currentSubmission = {
         id: "sub_" + Date.now(),
         studentInfo: val,
@@ -641,8 +939,33 @@
         gradeScore: 0,
         answers: []
       };
+
+      if (currentUser) {
+        btn.disabled = true;
+        try {
+          const docRef = await addDoc(collection(db, "submissions"), {
+            userId: currentUser.uid,
+            studentInfo: val,
+            status: "in_progress",
+            totalQuestions: activeQuestionsSnapshot.length,
+            answeredCount: 0,
+            correctCount: 0,
+            gradeScore: 0,
+            answers: [],
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+          currentRemoteSubmissionId = docRef.id;
+          currentSubmission.id = docRef.id;
+        } catch (fbErr) {
+          console.warn("Error iniciando envío en Firestore:", fbErr);
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
       currentIndex = 0;
-      upsertSubmission(currentSubmission);
+      upsertLocalSubmission(currentSubmission);
       showView("quiz");
       renderQuestion();
     };
@@ -701,6 +1024,7 @@
       }
 
       pinErr.classList.add("hidden");
+      updateAuthUI();
       renderAdminDashboard();
       renderQuestionsAdmin();
       showView("adminDash");
@@ -731,7 +1055,9 @@
     };
 
     function renderAdminDashboard() {
-      const list = loadSubmissions();
+      const list = isGlobalAdminUser(currentUser) || (currentUser && serverSubmissions.length > 0)
+        ? serverSubmissions
+        : loadLocalSubmissions();
       const container = document.getElementById("submissionsList");
       const detail = document.getElementById("submissionDetail");
       detail.classList.add("hidden");
@@ -746,7 +1072,7 @@
       }
 
       list.forEach((sub) => {
-        const totalQ = sub.totalQuestions || QUESTIONS_COUNT_FALLBACK(sub);
+        const totalQ = sub.totalQuestions || loadQuestions().length;
         const div = document.createElement("div");
         div.className = "sub-item";
 
@@ -796,13 +1122,36 @@
       });
     }
 
-    function QUESTIONS_COUNT_FALLBACK(sub) {
-      return sub.answers ? Math.max(sub.answers.length, loadQuestions().length) : loadQuestions().length;
+    async function replaceServerQuestions(questionsList) {
+      const snap = await getDocs(collection(db, "questions"));
+      const batch = writeBatch(db);
+      snap.forEach((d) => batch.delete(d.ref));
+      questionsList.forEach((q, idx) => {
+        const ref = doc(db, "questions", `q_${idx + 1}_${Date.now()}`);
+        batch.set(ref, {
+          prompt: q.prompt.trim(),
+          options: q.options.map((o) => o.trim()),
+          correctIndex: q.correctIndex,
+          category: (q.category || "General").trim().slice(0, 60),
+          orderIndex: idx,
+          published: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      });
+      await batch.commit();
+    }
+
+    function requireServerAdminOrPrompt() {
+      if (isGlobalAdminUser(currentUser)) return true;
+      alert(`Primero presiona "Conectar Google (Admin)" con ${ADMIN_EMAIL} para guardar los cambios en el servidor y que salgan en todos los enlaces.`);
+      return false;
     }
 
     function renderQuestionsAdmin() {
       const questions = loadQuestions();
-      document.getElementById("questionsCountLabel").textContent = `${questions.length} preguntas activas`;
+      const sourceText = serverQuestions.length > 0 ? "en servidor" : "base";
+      document.getElementById("questionsCountLabel").textContent = `${questions.length} preguntas activas (${sourceText})`;
       const container = document.getElementById("questionsAdminList");
       container.replaceChildren();
 
@@ -832,14 +1181,22 @@
         delBtn.type = "button";
         delBtn.className = "icon-btn danger";
         delBtn.textContent = "Eliminar";
-        delBtn.onclick = () => {
+        delBtn.onclick = async () => {
+          if (!requireServerAdminOrPrompt()) return;
           const all = loadQuestions();
           if (all.length <= 1) {
             alert("El quiz debe tener al menos 1 pregunta.");
             return;
           }
-          saveQuestions(all.filter((item) => item.id !== q.id));
-          renderQuestionsAdmin();
+          try {
+            if (serverQuestions.length === 0) {
+              await replaceServerQuestions(all.filter((item) => item.id !== q.id));
+            } else {
+              await deleteDoc(doc(db, "questions", q.id));
+            }
+          } catch (err) {
+            alert("No se pudo eliminar del servidor: " + (err.message || err));
+          }
         };
 
         actions.append(editBtn, delBtn);
@@ -893,8 +1250,10 @@
     document.getElementById("addQuestionBtn").onclick = () => openQuestionModal(null);
     document.getElementById("qCancelBtn").onclick = () => questionModal.classList.add("hidden");
 
-    document.getElementById("qSaveBtn").onclick = () => {
-      const cat = document.getElementById("qCategoryInput").value.trim() || "General";
+    document.getElementById("qSaveBtn").onclick = async () => {
+      if (!requireServerAdminOrPrompt()) return;
+
+      const cat = (document.getElementById("qCategoryInput").value.trim() || "General").slice(0, 60);
       const prompt = document.getElementById("qPromptInput").value.trim();
       const opts = [
         document.getElementById("qOpt0").value.trim(),
@@ -912,18 +1271,57 @@
         return;
       }
 
-      const list = loadQuestions();
-      if (editingQuestionId) {
-        const idx = list.findIndex((q) => q.id === editingQuestionId);
-        if (idx >= 0) {
-          list[idx] = { id: editingQuestionId, category: cat, prompt, options: opts, correctIndex };
+      const saveBtn = document.getElementById("qSaveBtn");
+      saveBtn.disabled = true;
+      try {
+        if (serverQuestions.length === 0) {
+          const baseList = loadQuestions();
+          if (editingQuestionId) {
+            const idx = baseList.findIndex((q) => q.id === editingQuestionId);
+            if (idx >= 0) {
+              baseList[idx] = { ...baseList[idx], category: cat, prompt, options: opts, correctIndex };
+            }
+          } else {
+            baseList.push({
+              id: "new_" + Date.now(),
+              category: cat,
+              prompt,
+              options: opts,
+              correctIndex,
+              orderIndex: baseList.length
+            });
+          }
+          await replaceServerQuestions(baseList);
+        } else if (editingQuestionId) {
+          const existingItem = serverQuestions.find((q) => q.id === editingQuestionId);
+          await updateDoc(doc(db, "questions", editingQuestionId), {
+            category: cat,
+            prompt,
+            options: opts,
+            correctIndex,
+            orderIndex: existingItem ? existingItem.orderIndex : 0,
+            published: true,
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          await addDoc(collection(db, "questions"), {
+            category: cat,
+            prompt,
+            options: opts,
+            correctIndex,
+            orderIndex: serverQuestions.length,
+            published: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
         }
-      } else {
-        list.push({ id: "q_" + Date.now(), category: cat, prompt, options: opts, correctIndex });
+        questionModal.classList.add("hidden");
+      } catch (err) {
+        errEl.textContent = "Error al guardar en el servidor: " + (err.message || err);
+        errEl.classList.remove("hidden");
+      } finally {
+        saveBtn.disabled = false;
       }
-      saveQuestions(list);
-      questionModal.classList.add("hidden");
-      renderQuestionsAdmin();
     };
 
     // Reset Data Modal Logic
@@ -931,25 +1329,53 @@
     document.getElementById("openResetModalBtn").onclick = () => resetModal.classList.remove("hidden");
     document.getElementById("resetCancelBtn").onclick = () => resetModal.classList.add("hidden");
 
-    document.getElementById("resetGradesOnlyBtn").onclick = () => {
+    async function clearServerSubmissions() {
+      const snap = await getDocs(collection(db, "submissions"));
+      const docs = snap.docs;
+      for (let i = 0; i < docs.length; i += 400) {
+        const batch = writeBatch(db);
+        docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
       localStorage.removeItem(STORAGE_SUBMISSIONS);
-      resetModal.classList.add("hidden");
-      renderAdminDashboard();
+    }
+
+    document.getElementById("resetGradesOnlyBtn").onclick = async () => {
+      if (!requireServerAdminOrPrompt()) return;
+      try {
+        await clearServerSubmissions();
+        resetModal.classList.add("hidden");
+        renderAdminDashboard();
+      } catch (err) {
+        alert("Error al borrar calificaciones del servidor: " + (err.message || err));
+      }
     };
 
-    document.getElementById("resetQuestionsOnlyBtn").onclick = () => {
-      localStorage.removeItem(STORAGE_QUESTIONS);
-      resetModal.classList.add("hidden");
-      renderQuestionsAdmin();
+    document.getElementById("resetQuestionsOnlyBtn").onclick = async () => {
+      if (!requireServerAdminOrPrompt()) return;
+      try {
+        await replaceServerQuestions(cloneDefaults());
+        localStorage.removeItem(STORAGE_QUESTIONS);
+        resetModal.classList.add("hidden");
+      } catch (err) {
+        alert("Error al restablecer preguntas en el servidor: " + (err.message || err));
+      }
     };
 
-    document.getElementById("resetAllBtn").onclick = () => {
-      localStorage.removeItem(STORAGE_SUBMISSIONS);
-      localStorage.removeItem(STORAGE_QUESTIONS);
-      resetModal.classList.add("hidden");
-      renderAdminDashboard();
-      renderQuestionsAdmin();
+    document.getElementById("resetAllBtn").onclick = async () => {
+      if (!requireServerAdminOrPrompt()) return;
+      try {
+        await clearServerSubmissions();
+        await replaceServerQuestions(cloneDefaults());
+        localStorage.removeItem(STORAGE_QUESTIONS);
+        resetModal.classList.add("hidden");
+      } catch (err) {
+        alert("Error al restablecer todo en el servidor: " + (err.message || err));
+      }
     };
+
+    updateRegPill();
+    updateAuthUI();
   </script>
 </body>
 </html>
