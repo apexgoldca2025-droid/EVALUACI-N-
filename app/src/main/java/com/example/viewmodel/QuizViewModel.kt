@@ -401,22 +401,6 @@ class QuizViewModel(
         }
     }
 
-    fun seedDefaultQuestionsForEditing() {
-        viewModelScope.launch {
-            repository.seedDefaultQuestions(currentUserId, DefaultQuestions.list)
-                .onSuccess {
-                    _uiState.update {
-                        it.copy(adminFeedbackMessage = "Banco de preguntas cargado para edición.")
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(adminFeedbackMessage = err.localizedMessage ?: "Error al cargar preguntas.")
-                    }
-                }
-        }
-    }
-
     fun saveCustomQuestion(
         questionId: String?,
         prompt: String,
@@ -425,41 +409,152 @@ class QuizViewModel(
         category: String
     ) {
         val currentCustom = (customQuestionsState.value as? UiState.Success)?.data.orEmpty()
-        val orderIndex = if (questionId == null) {
-            currentCustom.size
-        } else {
-            currentCustom.firstOrNull { it.id == questionId }?.orderIndex ?: currentCustom.size
-        }
+        val cleanPrompt = prompt.trim()
+        val cleanCategory = category.trim().ifEmpty { "General" }.take(60)
+        val cleanOptions = options.map { it.trim() }
+
         viewModelScope.launch {
-            repository.saveCustomQuestion(
-                userId = currentUserId,
-                questionId = questionId,
-                prompt = prompt,
-                options = options,
-                correctIndex = correctIndex,
-                category = category,
-                orderIndex = orderIndex
-            ).onSuccess {
-                _uiState.update { it.copy(adminFeedbackMessage = "Pregunta guardada.") }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(adminFeedbackMessage = err.localizedMessage ?: "Error al guardar la pregunta.")
+            if (currentCustom.isEmpty()) {
+                val baseList = DefaultQuestions.list.toMutableList()
+                val editedIdx = if (questionId != null) baseList.indexOfFirst { it.id == questionId } else -1
+                if (editedIdx >= 0) {
+                    baseList[editedIdx] = baseList[editedIdx].copy(
+                        prompt = cleanPrompt,
+                        options = cleanOptions,
+                        correctIndex = correctIndex,
+                        category = cleanCategory
+                    )
+                } else {
+                    baseList.add(
+                        QuizQuestion(
+                            id = "new_${baseList.size + 1}",
+                            prompt = cleanPrompt,
+                            options = cleanOptions,
+                            correctIndex = correctIndex,
+                            category = cleanCategory,
+                            orderIndex = baseList.size
+                        )
+                    )
+                }
+                repository.replaceAllCustomQuestions(currentUserId, baseList)
+                    .onSuccess {
+                        _uiState.update { it.copy(adminFeedbackMessage = "Pregunta guardada.") }
+                    }
+                    .onFailure { err ->
+                        _uiState.update {
+                            it.copy(adminFeedbackMessage = err.localizedMessage ?: "Error al guardar la pregunta.")
+                        }
+                    }
+            } else {
+                val orderIndex = if (questionId == null) {
+                    currentCustom.size
+                } else {
+                    currentCustom.firstOrNull { it.id == questionId }?.orderIndex ?: currentCustom.size
+                }
+                repository.saveCustomQuestion(
+                    userId = currentUserId,
+                    questionId = questionId,
+                    prompt = cleanPrompt,
+                    options = cleanOptions,
+                    correctIndex = correctIndex,
+                    category = cleanCategory,
+                    orderIndex = orderIndex
+                ).onSuccess {
+                    _uiState.update { it.copy(adminFeedbackMessage = "Pregunta guardada.") }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(adminFeedbackMessage = err.localizedMessage ?: "Error al guardar la pregunta.")
+                    }
                 }
             }
         }
     }
 
     fun deleteCustomQuestion(questionId: String) {
+        val currentCustom = (customQuestionsState.value as? UiState.Success)?.data.orEmpty()
+        val activeList = if (currentCustom.isNotEmpty()) currentCustom else DefaultQuestions.list
+        if (activeList.size <= 1) {
+            _uiState.update {
+                it.copy(adminFeedbackMessage = "El quiz debe tener al menos 1 pregunta.")
+            }
+            return
+        }
+
         viewModelScope.launch {
-            repository.deleteCustomQuestion(currentUserId, questionId)
+            if (currentCustom.isEmpty()) {
+                val remaining = DefaultQuestions.list.filterNot { it.id == questionId }
+                repository.replaceAllCustomQuestions(currentUserId, remaining)
+                    .onSuccess {
+                        _uiState.update { it.copy(adminFeedbackMessage = "Pregunta eliminada.") }
+                    }
+                    .onFailure { err ->
+                        _uiState.update {
+                            it.copy(adminFeedbackMessage = err.localizedMessage ?: "No se pudo eliminar la pregunta.")
+                        }
+                    }
+            } else {
+                repository.deleteCustomQuestion(currentUserId, questionId)
+                    .onSuccess {
+                        _uiState.update { it.copy(adminFeedbackMessage = "Pregunta eliminada.") }
+                    }
+                    .onFailure { err ->
+                        _uiState.update {
+                            it.copy(adminFeedbackMessage = err.localizedMessage ?: "No se pudo eliminar la pregunta.")
+                        }
+                    }
+            }
+        }
+    }
+
+    fun clearAllSubmissions() {
+        val submissions = (submissionsState.value as? UiState.Success)?.data.orEmpty()
+        if (submissions.isEmpty()) {
+            _uiState.update { it.copy(adminFeedbackMessage = "No hay calificaciones para borrar.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.deleteAllSubmissions(submissions.map { it.id })
                 .onSuccess {
-                    _uiState.update { it.copy(adminFeedbackMessage = "Pregunta eliminada.") }
+                    _uiState.update { it.copy(adminFeedbackMessage = "Todas las calificaciones fueron eliminadas.") }
                 }
                 .onFailure { err ->
                     _uiState.update {
-                        it.copy(adminFeedbackMessage = err.localizedMessage ?: "No se pudo eliminar la pregunta.")
+                        it.copy(adminFeedbackMessage = err.localizedMessage ?: "Error al restablecer calificaciones.")
                     }
                 }
+        }
+    }
+
+    fun resetDefaultQuestions() {
+        viewModelScope.launch {
+            repository.replaceAllCustomQuestions(currentUserId, DefaultQuestions.list)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(adminFeedbackMessage = "Preguntas restablecidas a las 4 originales.")
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(adminFeedbackMessage = err.localizedMessage ?: "Error al restablecer preguntas.")
+                    }
+                }
+        }
+    }
+
+    fun resetAllData() {
+        val submissions = (submissionsState.value as? UiState.Success)?.data.orEmpty()
+        viewModelScope.launch {
+            val delRes = repository.deleteAllSubmissions(submissions.map { it.id })
+            val qRes = repository.replaceAllCustomQuestions(currentUserId, DefaultQuestions.list)
+            if (delRes.isSuccess && qRes.isSuccess) {
+                _uiState.update {
+                    it.copy(adminFeedbackMessage = "Todos los datos fueron restablecidos.")
+                }
+            } else {
+                _uiState.update {
+                    it.copy(adminFeedbackMessage = "No se pudieron restablecer todos los datos.")
+                }
+            }
         }
     }
 

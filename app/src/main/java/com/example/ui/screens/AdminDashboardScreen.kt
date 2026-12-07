@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -91,7 +92,9 @@ fun AdminDashboardScreen(
     onClearFeedback: () -> Unit,
     onOpenSubmission: (String) -> Unit,
     onDeleteSubmission: (String) -> Unit,
-    onSeedDefaultQuestions: () -> Unit,
+    onClearSubmissions: () -> Unit,
+    onResetQuestions: () -> Unit,
+    onResetAllData: () -> Unit,
     onSaveQuestion: (String?, String, List<String>, Int, String) -> Unit,
     onDeleteQuestion: (String) -> Unit,
     onChangePin: (String) -> Unit,
@@ -105,6 +108,7 @@ fun AdminDashboardScreen(
     var activeFilter by remember { mutableStateOf(SubmissionFilter.ALL) }
     var showChangePinDialog by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<QuizQuestion?>(null) }
     var showNewQuestionDialog by remember { mutableStateOf(false) }
 
@@ -143,6 +147,24 @@ fun AdminDashboardScreen(
         )
     }
 
+    if (showResetDialog) {
+        ResetDataDialog(
+            onDismiss = { showResetDialog = false },
+            onClearGrades = {
+                showResetDialog = false
+                onClearSubmissions()
+            },
+            onResetQuestions = {
+                showResetDialog = false
+                onResetQuestions()
+            },
+            onResetAll = {
+                showResetDialog = false
+                onResetAllData()
+            }
+        )
+    }
+
     if (showNewQuestionDialog || editingQuestion != null) {
         QuestionEditorDialog(
             existing = editingQuestion,
@@ -151,8 +173,7 @@ fun AdminDashboardScreen(
                 editingQuestion = null
             },
             onSave = { prompt, options, correctIdx, category ->
-                val targetId = editingQuestion?.id?.takeIf { !it.startsWith("def_") }
-                onSaveQuestion(targetId, prompt, options, correctIdx, category)
+                onSaveQuestion(editingQuestion?.id, prompt, options, correctIdx, category)
                 showNewQuestionDialog = false
                 editingQuestion = null
             }
@@ -188,6 +209,15 @@ fun AdminDashboardScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showResetDialog = true },
+                        modifier = Modifier.testTag("reset_data_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.RestartAlt,
+                            contentDescription = "Restablecer datos"
+                        )
+                    }
                     IconButton(
                         onClick = { showChangePinDialog = true },
                         modifier = Modifier.testTag("change_pin_button")
@@ -263,7 +293,7 @@ fun AdminDashboardScreen(
                 } else {
                     QuestionsTab(
                         customQuestionsState = customQuestionsState,
-                        onSeedDefaults = onSeedDefaultQuestions,
+                        onResetQuestions = onResetQuestions,
                         onEditQuestion = { editingQuestion = it },
                         onDeleteQuestion = onDeleteQuestion
                     )
@@ -556,13 +586,12 @@ private fun SummaryStatCard(
 @Composable
 private fun QuestionsTab(
     customQuestionsState: UiState<List<QuizQuestion>>,
-    onSeedDefaults: () -> Unit,
+    onResetQuestions: () -> Unit,
     onEditQuestion: (QuizQuestion) -> Unit,
     onDeleteQuestion: (String) -> Unit
 ) {
     val customList = (customQuestionsState as? UiState.Success)?.data.orEmpty()
-    val usingDefaults = customList.isEmpty()
-    val displayed = if (usingDefaults) DefaultQuestions.list else customList
+    val displayed = if (customList.isEmpty()) DefaultQuestions.list else customList
 
     LazyColumn(
         modifier = Modifier
@@ -571,31 +600,29 @@ private fun QuestionsTab(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (usingDefaults) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    modifier = Modifier.fillMaxWidth()
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${displayed.size} preguntas activas",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = onResetQuestions,
+                    modifier = Modifier.testTag("reset_questions_button")
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "Preguntas base activas (${DefaultQuestions.list.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = "Puedes usar estas preguntas listas o copiarlas a tu cuenta para editarlas y agregar nuevas.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Button(onClick = onSeedDefaults) {
-                            Text("Personalizar preguntas base")
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.RestartAlt,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .padding(end = 4.dp)
+                    )
+                    Text("Restablecer")
                 }
             }
         }
@@ -628,14 +655,18 @@ private fun QuestionsTab(
                             )
                         }
 
-                        if (!usingDefaults) {
-                            Row {
-                                IconButton(onClick = { onEditQuestion(q) }) {
-                                    Icon(Icons.Filled.Edit, contentDescription = "Editar pregunta")
-                                }
-                                IconButton(onClick = { onDeleteQuestion(q.id) }) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "Eliminar pregunta")
-                                }
+                        Row {
+                            IconButton(
+                                onClick = { onEditQuestion(q) },
+                                modifier = Modifier.testTag("edit_question_${q.id}")
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = "Editar pregunta")
+                            }
+                            IconButton(
+                                onClick = { onDeleteQuestion(q.id) },
+                                modifier = Modifier.testTag("delete_question_${q.id}")
+                            ) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Eliminar pregunta")
                             }
                         }
                     }
@@ -660,6 +691,52 @@ private fun QuestionsTab(
             }
         }
     }
+}
+
+@Composable
+private fun ResetDataDialog(
+    onDismiss: () -> Unit,
+    onClearGrades: () -> Unit,
+    onResetQuestions: () -> Unit,
+    onResetAll: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Restablecer datos") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Elige qué deseas restablecer:")
+                OutlinedButton(
+                    onClick = onClearGrades,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reset_clear_grades_button")
+                ) {
+                    Text("Borrar todas las calificaciones")
+                }
+                OutlinedButton(
+                    onClick = onResetQuestions,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reset_questions_only_button")
+                ) {
+                    Text("Restablecer preguntas originales")
+                }
+                Button(
+                    onClick = onResetAll,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reset_all_data_button")
+                ) {
+                    Text("Restablecer todo")
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
 }
 
 @Composable

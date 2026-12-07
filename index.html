@@ -20,8 +20,6 @@
       --green-bg: #dcfce7;
       --red: #dc2626;
       --red-bg: #fee2e2;
-      --amber: #d97706;
-      --amber-bg: #fef3c7;
     }
 
     * { box-sizing: border-box; }
@@ -57,20 +55,23 @@
       background: var(--surface);
       color: var(--primary);
       border-radius: 12px;
-      padding: 10px 14px;
+      padding: 9px 13px;
       font-weight: 600;
       cursor: pointer;
       font-family: inherit;
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      font-size: 0.9rem;
     }
     .icon-btn:hover { background: var(--primary-soft); }
+    .icon-btn.danger { color: var(--red); border-color: #fecaca; }
+    .icon-btn.danger:hover { background: var(--red-bg); }
 
     main {
       flex: 1;
       width: 100%;
-      max-width: 600px;
+      max-width: 640px;
       margin: 0 auto;
       padding: 8px 20px 40px;
     }
@@ -90,19 +91,19 @@
 
     .input-field {
       width: 100%;
-      padding: 15px 16px;
-      border-radius: 14px;
+      padding: 13px 15px;
+      border-radius: 12px;
       border: 1.5px solid var(--border);
-      font-size: 1rem;
+      font-size: 0.98rem;
       font-family: inherit;
       outline: none;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
     .input-field:focus { border-color: var(--primary); }
 
     .btn-primary {
       width: 100%;
-      padding: 15px 18px;
+      padding: 14px 18px;
       border-radius: 14px;
       border: none;
       background: var(--primary);
@@ -120,14 +121,16 @@
       align-items: center;
       margin-bottom: 10px;
       gap: 10px;
+      flex-wrap: wrap;
     }
     .pill {
       background: var(--primary-soft);
       color: var(--primary);
       padding: 6px 12px;
       border-radius: 999px;
-      font-size: 0.88rem;
+      font-size: 0.85rem;
       font-weight: 600;
+      display: inline-block;
     }
     .mono {
       font-family: "JetBrains Mono", monospace;
@@ -201,14 +204,39 @@
     .error-msg {
       color: var(--red);
       font-size: 0.9rem;
-      margin: -6px 0 12px;
+      margin: -4px 0 12px;
     }
 
-    .sub-item {
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin: 14px 0 18px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .tab-btn {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: #f1f5f9;
+      color: var(--muted);
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .sub-item, .q-card {
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 14px 16px;
       margin-bottom: 10px;
+    }
+    .sub-item {
       cursor: pointer;
       display: flex;
       justify-content: space-between;
@@ -226,6 +254,34 @@
     }
     .score-high { background: var(--green-bg); color: var(--green); }
     .score-low { background: var(--red-bg); color: var(--red); }
+
+    .opt-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .opt-row .input-field { margin-bottom: 0; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .modal-box {
+      background: var(--surface);
+      border-radius: 20px;
+      padding: 22px;
+      width: 100%;
+      max-width: 480px;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
 
     .hidden { display: none; }
   </style>
@@ -290,16 +346,80 @@
     <!-- Admin Dashboard -->
     <section id="viewAdminDashboard" class="card hidden">
       <div class="progress-wrap">
-        <h2 style="margin:0;">Calificaciones</h2>
-        <button id="adminCloseBtn" class="icon-btn" type="button">Cerrar Panel</button>
+        <h2 style="margin:0;">Panel Administrador</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="openResetModalBtn" class="icon-btn danger" type="button">Restablecer datos</button>
+          <button id="adminCloseBtn" class="icon-btn" type="button">Cerrar Panel</button>
+        </div>
       </div>
-      <div id="submissionsList"></div>
-      <div id="submissionDetail" class="hidden" style="margin-top:16px;"></div>
+
+      <div class="tabs">
+        <button id="tabGradesBtn" class="tab-btn active" type="button">Calificaciones</button>
+        <button id="tabQuestionsBtn" class="tab-btn" type="button">Preguntas</button>
+      </div>
+
+      <div id="panelGrades">
+        <div id="submissionsList"></div>
+        <div id="submissionDetail" class="hidden" style="margin-top:16px;"></div>
+      </div>
+
+      <div id="panelQuestions" class="hidden">
+        <div class="progress-wrap" style="margin-bottom:14px;">
+          <span id="questionsCountLabel" style="font-weight:600; color:var(--muted);"></span>
+          <button id="addQuestionBtn" class="icon-btn" type="button">+ Agregar pregunta</button>
+        </div>
+        <div id="questionsAdminList"></div>
+      </div>
     </section>
   </main>
 
+  <!-- Question Editor Modal -->
+  <div id="questionModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h3 id="questionModalTitle">Editar Pregunta</h3>
+      <input id="qCategoryInput" class="input-field" type="text" maxlength="60" placeholder="Materia / Categoría" />
+      <input id="qPromptInput" class="input-field" type="text" maxlength="300" placeholder="Escribe la pregunta" />
+      <p style="font-size:0.88rem; font-weight:600; margin:4px 0 8px;">4 opciones (marca la correcta):</p>
+      <div class="opt-row">
+        <input type="radio" name="correctOpt" value="0" checked />
+        <input id="qOpt0" class="input-field" type="text" maxlength="150" placeholder="Opción A" />
+      </div>
+      <div class="opt-row">
+        <input type="radio" name="correctOpt" value="1" />
+        <input id="qOpt1" class="input-field" type="text" maxlength="150" placeholder="Opción B" />
+      </div>
+      <div class="opt-row">
+        <input type="radio" name="correctOpt" value="2" />
+        <input id="qOpt2" class="input-field" type="text" maxlength="150" placeholder="Opción C" />
+      </div>
+      <div class="opt-row">
+        <input type="radio" name="correctOpt" value="3" />
+        <input id="qOpt3" class="input-field" type="text" maxlength="150" placeholder="Opción D" />
+      </div>
+      <p id="qModalError" class="error-msg hidden"></p>
+      <div style="display:flex; gap:10px; margin-top:12px;">
+        <button id="qCancelBtn" class="icon-btn" type="button" style="flex:1; justify-content:center;">Cancelar</button>
+        <button id="qSaveBtn" class="btn-primary" type="button" style="flex:1;">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Data Modal -->
+  <div id="resetModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h3>Restablecer datos</h3>
+      <p style="color:var(--muted); margin-top:0;">Elige qué deseas restablecer:</p>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <button id="resetGradesOnlyBtn" class="icon-btn danger" type="button" style="justify-content:center;">Borrar todas las calificaciones</button>
+        <button id="resetQuestionsOnlyBtn" class="icon-btn" type="button" style="justify-content:center;">Restablecer las 4 preguntas originales</button>
+        <button id="resetAllBtn" class="btn-primary" type="button" style="background:var(--red);">Restablecer todo</button>
+        <button id="resetCancelBtn" class="icon-btn" type="button" style="justify-content:center;">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <script>
-    const QUESTIONS = [
+    const DEFAULT_QUESTIONS = [
       {
         id: "q1",
         category: "Ciencias",
@@ -331,11 +451,14 @@
     ];
 
     const STORAGE_SUBMISSIONS = "quizaula_submissions_v1";
+    const STORAGE_QUESTIONS = "quizaula_questions_v1";
     const STORAGE_PIN = "quizaula_admin_pin_v1";
 
     let currentSubmission = null;
     let currentIndex = 0;
+    let activeQuestionsSnapshot = [];
     let locked = false;
+    let editingQuestionId = null;
 
     const views = {
       register: document.getElementById("viewRegister"),
@@ -349,6 +472,23 @@
       Object.entries(views).forEach(([k, el]) => {
         el.classList.toggle("hidden", k !== name);
       });
+    }
+
+    function loadQuestions() {
+      try {
+        const raw = localStorage.getItem(STORAGE_QUESTIONS);
+        if (!raw) return DEFAULT_QUESTIONS.map((q) => ({ ...q, options: [...q.options] }));
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) && parsed.length > 0
+          ? parsed
+          : DEFAULT_QUESTIONS.map((q) => ({ ...q, options: [...q.options] }));
+      } catch {
+        return DEFAULT_QUESTIONS.map((q) => ({ ...q, options: [...q.options] }));
+      }
+    }
+
+    function saveQuestions(list) {
+      localStorage.setItem(STORAGE_QUESTIONS, JSON.stringify(list));
     }
 
     function loadSubmissions() {
@@ -372,22 +512,30 @@
     }
 
     function renderQuestion() {
-      const q = QUESTIONS[currentIndex];
+      const q = activeQuestionsSnapshot[currentIndex];
       document.getElementById("studentBadge").textContent = currentSubmission.studentInfo;
-      document.getElementById("questionCounter").textContent = `${currentIndex + 1} / ${QUESTIONS.length}`;
-      document.getElementById("progressFill").style.width = `${(currentIndex / QUESTIONS.length) * 100}%`;
+      document.getElementById("questionCounter").textContent = `${currentIndex + 1} / ${activeQuestionsSnapshot.length}`;
+      document.getElementById("progressFill").style.width = `${(currentIndex / activeQuestionsSnapshot.length) * 100}%`;
       document.getElementById("questionCategory").textContent = q.category;
       document.getElementById("questionPrompt").textContent = q.prompt;
 
       const container = document.getElementById("optionsContainer");
-      container.innerHTML = "";
+      container.replaceChildren();
       const letters = ["A", "B", "C", "D"];
 
       q.options.forEach((opt, idx) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "option-btn";
-        btn.innerHTML = `<span class="letter">${letters[idx]}</span><span>${opt}</span>`;
+
+        const badge = document.createElement("span");
+        badge.className = "letter";
+        badge.textContent = letters[idx];
+
+        const label = document.createElement("span");
+        label.textContent = opt;
+
+        btn.append(badge, label);
         btn.onclick = () => handleAnswer(idx, btn);
         container.appendChild(btn);
       });
@@ -397,7 +545,7 @@
       if (locked) return;
       locked = true;
 
-      const q = QUESTIONS[currentIndex];
+      const q = activeQuestionsSnapshot[currentIndex];
       const isCorrect = selectedIndex === q.correctIndex;
       btnEl.classList.add(isCorrect ? "correct" : "wrong");
 
@@ -412,19 +560,20 @@
 
       const correctCount = currentSubmission.answers.filter((a) => a.correct).length;
       currentSubmission.correctCount = correctCount;
-      currentSubmission.gradeScore = Math.round((correctCount / QUESTIONS.length) * 100) / 10;
-      const isFinal = currentIndex === QUESTIONS.length - 1;
+      currentSubmission.totalQuestions = activeQuestionsSnapshot.length;
+      currentSubmission.gradeScore = Math.round((correctCount / activeQuestionsSnapshot.length) * 100) / 10;
+      const isFinal = currentIndex === activeQuestionsSnapshot.length - 1;
       currentSubmission.status = isFinal ? "Completado" : "En curso";
       upsertSubmission(currentSubmission);
 
-      document.getElementById("progressFill").style.width = `${((currentIndex + 1) / QUESTIONS.length) * 100}%`;
+      document.getElementById("progressFill").style.width = `${((currentIndex + 1) / activeQuestionsSnapshot.length) * 100}%`;
 
       setTimeout(() => {
         locked = false;
         if (isFinal) {
           document.getElementById("completedStudent").textContent = currentSubmission.studentInfo;
           document.getElementById("completedGrade").textContent = `${currentSubmission.gradeScore.toFixed(1)} / 10`;
-          document.getElementById("completedCorrect").textContent = `${correctCount} de ${QUESTIONS.length} correctas`;
+          document.getElementById("completedCorrect").textContent = `${correctCount} de ${activeQuestionsSnapshot.length} correctas`;
           showView("completed");
         } else {
           currentIndex += 1;
@@ -443,10 +592,12 @@
         return;
       }
       err.classList.add("hidden");
+      activeQuestionsSnapshot = loadQuestions();
       currentSubmission = {
         id: "sub_" + Date.now(),
         studentInfo: val,
         status: "En curso",
+        totalQuestions: activeQuestionsSnapshot.length,
         correctCount: 0,
         gradeScore: 0,
         answers: []
@@ -512,24 +663,51 @@
 
       pinErr.classList.add("hidden");
       renderAdminDashboard();
+      renderQuestionsAdmin();
       showView("adminDash");
     };
 
     document.getElementById("adminCloseBtn").onclick = () => showView("register");
+
+    // Admin Tabs
+    const tabGradesBtn = document.getElementById("tabGradesBtn");
+    const tabQuestionsBtn = document.getElementById("tabQuestionsBtn");
+    const panelGrades = document.getElementById("panelGrades");
+    const panelQuestions = document.getElementById("panelQuestions");
+
+    tabGradesBtn.onclick = () => {
+      tabGradesBtn.classList.add("active");
+      tabQuestionsBtn.classList.remove("active");
+      panelGrades.classList.remove("hidden");
+      panelQuestions.classList.add("hidden");
+      renderAdminDashboard();
+    };
+
+    tabQuestionsBtn.onclick = () => {
+      tabQuestionsBtn.classList.add("active");
+      tabGradesBtn.classList.remove("active");
+      panelQuestions.classList.remove("hidden");
+      panelGrades.classList.add("hidden");
+      renderQuestionsAdmin();
+    };
 
     function renderAdminDashboard() {
       const list = loadSubmissions();
       const container = document.getElementById("submissionsList");
       const detail = document.getElementById("submissionDetail");
       detail.classList.add("hidden");
-      container.innerHTML = "";
+      container.replaceChildren();
 
       if (list.length === 0) {
-        container.innerHTML = `<p style="color:var(--muted);">Aún no hay evaluaciones registradas.</p>`;
+        const empty = document.createElement("p");
+        empty.style.color = "var(--muted)";
+        empty.textContent = "Aún no hay evaluaciones registradas.";
+        container.appendChild(empty);
         return;
       }
 
       list.forEach((sub) => {
+        const totalQ = sub.totalQuestions || QUESTIONS_COUNT_FALLBACK(sub);
         const div = document.createElement("div");
         div.className = "sub-item";
 
@@ -540,7 +718,7 @@
         const meta = document.createElement("div");
         meta.style.fontSize = "0.85rem";
         meta.style.color = "var(--muted)";
-        meta.textContent = `${sub.status} · ${sub.answers.length}/${QUESTIONS.length} resp.`;
+        meta.textContent = `${sub.status} · ${sub.answers.length}/${totalQ} resp.`;
         left.append(title, meta);
 
         const badge = document.createElement("div");
@@ -578,6 +756,161 @@
         container.appendChild(div);
       });
     }
+
+    function QUESTIONS_COUNT_FALLBACK(sub) {
+      return sub.answers ? Math.max(sub.answers.length, loadQuestions().length) : loadQuestions().length;
+    }
+
+    function renderQuestionsAdmin() {
+      const questions = loadQuestions();
+      document.getElementById("questionsCountLabel").textContent = `${questions.length} preguntas activas`;
+      const container = document.getElementById("questionsAdminList");
+      container.replaceChildren();
+
+      const letters = ["A", "B", "C", "D"];
+      questions.forEach((q, qIdx) => {
+        const card = document.createElement("div");
+        card.className = "q-card";
+
+        const top = document.createElement("div");
+        top.className = "progress-wrap";
+
+        const cat = document.createElement("span");
+        cat.className = "pill";
+        cat.textContent = q.category || "General";
+
+        const actions = document.createElement("div");
+        actions.style.display = "flex";
+        actions.style.gap = "6px";
+
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "icon-btn";
+        editBtn.textContent = "Editar";
+        editBtn.onclick = () => openQuestionModal(q);
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "icon-btn danger";
+        delBtn.textContent = "Eliminar";
+        delBtn.onclick = () => {
+          const all = loadQuestions();
+          if (all.length <= 1) {
+            alert("El quiz debe tener al menos 1 pregunta.");
+            return;
+          }
+          saveQuestions(all.filter((item) => item.id !== q.id));
+          renderQuestionsAdmin();
+        };
+
+        actions.append(editBtn, delBtn);
+        top.append(cat, actions);
+
+        const promptEl = document.createElement("div");
+        promptEl.style.fontWeight = "700";
+        promptEl.style.margin = "8px 0";
+        promptEl.textContent = `${qIdx + 1}. ${q.prompt}`;
+
+        card.append(top, promptEl);
+
+        q.options.forEach((opt, idx) => {
+          const optEl = document.createElement("div");
+          optEl.style.fontSize = "0.92rem";
+          optEl.style.marginBottom = "3px";
+          if (idx === q.correctIndex) {
+            optEl.style.color = "var(--green)";
+            optEl.style.fontWeight = "700";
+            optEl.textContent = `${letters[idx]}. ${opt} ✓ Correcta`;
+          } else {
+            optEl.style.color = "var(--muted)";
+            optEl.textContent = `${letters[idx]}. ${opt}`;
+          }
+          card.appendChild(optEl);
+        });
+
+        container.appendChild(card);
+      });
+    }
+
+    // Question Modal Logic
+    const questionModal = document.getElementById("questionModal");
+    function openQuestionModal(existing) {
+      editingQuestionId = existing ? existing.id : null;
+      document.getElementById("questionModalTitle").textContent = existing ? "Editar Pregunta" : "Nueva Pregunta";
+      document.getElementById("qCategoryInput").value = existing ? existing.category : "General";
+      document.getElementById("qPromptInput").value = existing ? existing.prompt : "";
+      document.getElementById("qOpt0").value = existing ? (existing.options[0] || "") : "";
+      document.getElementById("qOpt1").value = existing ? (existing.options[1] || "") : "";
+      document.getElementById("qOpt2").value = existing ? (existing.options[2] || "") : "";
+      document.getElementById("qOpt3").value = existing ? (existing.options[3] || "") : "";
+      const cIdx = existing ? existing.correctIndex : 0;
+      document.querySelectorAll('input[name="correctOpt"]').forEach((r) => {
+        r.checked = Number(r.value) === cIdx;
+      });
+      document.getElementById("qModalError").classList.add("hidden");
+      questionModal.classList.remove("hidden");
+    }
+
+    document.getElementById("addQuestionBtn").onclick = () => openQuestionModal(null);
+    document.getElementById("qCancelBtn").onclick = () => questionModal.classList.add("hidden");
+
+    document.getElementById("qSaveBtn").onclick = () => {
+      const cat = document.getElementById("qCategoryInput").value.trim() || "General";
+      const prompt = document.getElementById("qPromptInput").value.trim();
+      const opts = [
+        document.getElementById("qOpt0").value.trim(),
+        document.getElementById("qOpt1").value.trim(),
+        document.getElementById("qOpt2").value.trim(),
+        document.getElementById("qOpt3").value.trim()
+      ];
+      const selectedRadio = document.querySelector('input[name="correctOpt"]:checked');
+      const correctIndex = selectedRadio ? Number(selectedRadio.value) : 0;
+      const errEl = document.getElementById("qModalError");
+
+      if (prompt.length < 3 || opts.some((o) => o.length === 0)) {
+        errEl.textContent = "Completa la pregunta y las 4 opciones.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      const list = loadQuestions();
+      if (editingQuestionId) {
+        const idx = list.findIndex((q) => q.id === editingQuestionId);
+        if (idx >= 0) {
+          list[idx] = { id: editingQuestionId, category: cat, prompt, options: opts, correctIndex };
+        }
+      } else {
+        list.push({ id: "q_" + Date.now(), category: cat, prompt, options: opts, correctIndex });
+      }
+      saveQuestions(list);
+      questionModal.classList.add("hidden");
+      renderQuestionsAdmin();
+    };
+
+    // Reset Data Modal Logic
+    const resetModal = document.getElementById("resetModal");
+    document.getElementById("openResetModalBtn").onclick = () => resetModal.classList.remove("hidden");
+    document.getElementById("resetCancelBtn").onclick = () => resetModal.classList.add("hidden");
+
+    document.getElementById("resetGradesOnlyBtn").onclick = () => {
+      localStorage.removeItem(STORAGE_SUBMISSIONS);
+      resetModal.classList.add("hidden");
+      renderAdminDashboard();
+    };
+
+    document.getElementById("resetQuestionsOnlyBtn").onclick = () => {
+      localStorage.removeItem(STORAGE_QUESTIONS);
+      resetModal.classList.add("hidden");
+      renderQuestionsAdmin();
+    };
+
+    document.getElementById("resetAllBtn").onclick = () => {
+      localStorage.removeItem(STORAGE_SUBMISSIONS);
+      localStorage.removeItem(STORAGE_QUESTIONS);
+      resetModal.classList.add("hidden");
+      renderAdminDashboard();
+      renderQuestionsAdmin();
+    };
   </script>
 </body>
 </html>

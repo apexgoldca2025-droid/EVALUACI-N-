@@ -343,26 +343,53 @@ class QuizRepository(
         }
     }
 
-    suspend fun seedDefaultQuestions(userId: String, defaults: List<QuizQuestion>): Result<Unit> {
+    suspend fun deleteAllSubmissions(submissionIds: List<String>): Result<Unit> {
+        return try {
+            requireUserId()
+            if (submissionIds.isEmpty()) return Result.success(Unit)
+            submissionIds.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { id ->
+                    if (id.isNotBlank()) {
+                        batch.delete(db.collection("submissions").document(id))
+                    }
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "submissions")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun replaceAllCustomQuestions(
+        userId: String,
+        questions: List<QuizQuestion>
+    ): Result<Unit> {
         val basePath = "users/$userId/questions"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "La sesión activa cambió." }
             val collection = db.collection("users").document(uid).collection("questions")
             val existing = collection.get().await()
-            if (!existing.isEmpty) return Result.success(Unit)
 
             val batch = db.batch()
-            defaults.forEachIndexed { idx, q ->
-                val docRef = collection.document("q_${idx + 1}")
+            existing.documents.forEach { doc ->
+                batch.delete(doc.reference)
+            }
+            questions.forEachIndexed { idx, q ->
+                val docRef = collection.document("q_${idx + 1}_${System.currentTimeMillis()}")
                 batch.set(
                     docRef,
                     mapOf(
-                        "prompt" to q.prompt,
-                        "options" to q.options,
-                        "correctIndex" to q.correctIndex,
-                        "category" to q.category,
-                        "orderIndex" to idx,
+                        "prompt" to q.prompt.trim(),
+                        "options" to q.options.map { it.trim() },
+                        "correctIndex" to q.correctIndex.coerceIn(0, 3),
+                        "category" to q.category.trim().ifEmpty { "General" }.take(60),
+                        "orderIndex" to idx.coerceIn(0, 200),
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
