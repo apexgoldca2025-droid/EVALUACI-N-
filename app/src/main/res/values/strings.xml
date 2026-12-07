@@ -1,7 +1,9 @@
 <resources>
     <string name="app_name">QuizAula</string>
     <string name="auth_title">Evaluación</string>
-    <string name="auth_button">Iniciar sesión con Google</string>
+    <string name="auth_subtitle">Inicia sesión o continúa con tu cuenta de Google o correo para guardar tus datos, respuestas y calificación en el servidor.</string>
+    <string name="auth_button">Continuar con Google</string>
+    <string name="auth_checking">Iniciando sesión con Google…</string>
     <string name="reg_title">Evaluación</string>
     <string name="reg_field_label">Grado, Nombre y Apellido</string>
     <string name="reg_field_placeholder">Ej: 5°A - María López</string>

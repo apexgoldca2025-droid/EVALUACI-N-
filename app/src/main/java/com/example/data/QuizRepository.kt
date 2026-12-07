@@ -49,7 +49,7 @@ class QuizRepository(
 
     fun isGlobalAdmin(): Boolean {
         val user = auth.currentUser ?: return false
-        return user.email == ADMIN_EMAIL && user.isEmailVerified
+        return user.email?.equals(ADMIN_EMAIL, ignoreCase = true) == true && user.isEmailVerified
     }
 
     fun observeSubmissions(userId: String, includeGlobal: Boolean): Flow<List<QuizSubmission>> = flow {

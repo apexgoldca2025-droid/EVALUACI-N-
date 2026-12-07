@@ -95,6 +95,8 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
         if (!custom.isNullOrEmpty()) custom else DefaultQuestions.list
     }
 
+    val currentUserEmail = remember(currentUserId) { Firebase.auth.currentUser?.email }
+
     when (uiState.route) {
         AppRoute.Registration -> {
             RegistrationScreen(
@@ -102,10 +104,14 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
                 errorMessage = uiState.registrationError,
                 questionCount = activeQuestionList.size,
                 timerSeconds = quizSettings.timerSeconds,
+                currentUserEmail = currentUserEmail,
                 isStarting = uiState.isStartingQuiz,
                 onInputChanged = viewModel::onStudentInputChanged,
                 onSaveAndStart = viewModel::startQuiz,
-                onOpenAdmin = viewModel::openAdminGate
+                onOpenAdmin = viewModel::openAdminGate,
+                onSwitchAccount = {
+                    signOut(credentialManager = credentialManager, scope = scope)
+                }
             )
         }
 

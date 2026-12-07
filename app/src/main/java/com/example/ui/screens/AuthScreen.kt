@@ -117,6 +117,13 @@ fun AuthScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
 
+                Text(
+                    text = stringResource(id = R.string.auth_subtitle),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
                 if (errorMessage != null) {
                     Card(
                         colors = CardDefaults.cardColors(

@@ -357,8 +357,38 @@
   </header>
 
   <main>
+    <!-- Auth Gate View (Google Sign-In first, auto-advances when signed in) -->
+    <section id="viewAuth" class="card">
+      <div class="progress-wrap" style="margin-bottom:10px;">
+        <h1 style="margin:0;">Evaluación</h1>
+        <span class="pill">Google</span>
+      </div>
+      <p id="authSubtitle" style="color:var(--muted); margin:0 0 18px; line-height:1.5;">
+        Inicia sesión o continúa con tu cuenta de Google o correo para que tus datos, respuestas y calificación se carguen automáticamente en el servidor.
+      </p>
+      <p id="authCheckingNote" class="pill" style="margin-bottom:14px;">Verificando sesión de Google…</p>
+      <button id="authGoogleBtn" class="btn-primary" type="button" style="display:flex; align-items:center; justify-content:center; gap:10px;">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#fff" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2.1 3v2.5h3.4c2-1.8 3-4.6 3-7.3z"/>
+          <path fill="#fff" opacity="0.9" d="M12 22c2.7 0 5-.9 6.7-2.5l-3.4-2.5c-.9.6-2.1 1-3.3 1-2.6 0-4.8-1.7-5.6-4.1H2.9v2.6C4.6 19.8 8 22 12 22z"/>
+          <path fill="#fff" opacity="0.85" d="M6.4 13.9c-.2-.6-.3-1.2-.3-1.9s.1-1.3.3-1.9V7.5H2.9C2.3 8.9 2 10.4 2 12s.3 3.1.9 4.5l3.5-2.6z"/>
+          <path fill="#fff" opacity="0.95" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9C17 2.9 14.7 2 12 2 8 2 4.6 4.2 2.9 7.5l3.5 2.6C7.2 7.7 9.4 6 12 6z"/>
+        </svg>
+        <span>Iniciar sesión o continuar con Google</span>
+      </button>
+      <p id="authErrorMsg" class="error-msg hidden" style="margin-top:10px;"></p>
+      <div id="authDomainNotice" class="hidden" style="margin-top:14px; padding:12px; border-radius:14px; background:#fef3c7; border:1px solid #f59e0b; color:#78350f; font-size:0.84rem;">
+        <div id="authDomainText" style="margin-bottom:10px;"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="authCopyDomainBtn" class="icon-btn" type="button" style="font-size:0.8rem; padding:6px 10px;">Copiar dominio</button>
+          <a class="icon-btn" href="https://console.firebase.google.com/project/gen-lang-client-0918239912/authentication/settings" target="_blank" rel="noopener noreferrer" style="text-decoration:none; font-size:0.8rem; padding:6px 10px;">Abrir Firebase Auth</a>
+          <button id="authFallbackContinueBtn" class="icon-btn" type="button" style="font-size:0.8rem; padding:6px 10px;">Continuar sin Google</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Registration View -->
-    <section id="viewRegister" class="card">
+    <section id="viewRegister" class="card hidden">
       <div class="progress-wrap" style="margin-bottom:14px;">
         <h1 style="margin:0;">Evaluación</h1>
         <span id="regSyncPill" class="pill">4 preguntas</span>
@@ -375,7 +405,7 @@
       <button id="saveStartBtn" class="btn-primary" type="button">Guardar</button>
       <div id="studentGoogleBar" style="margin-top:12px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
         <span id="studentAuthLabel" style="font-size:0.84rem; color:var(--muted);"></span>
-        <button id="studentSignInBtn" class="icon-btn" type="button" style="font-size:0.82rem; padding:6px 10px;">Conectar Google</button>
+        <button id="studentSignInBtn" class="icon-btn" type="button" style="font-size:0.82rem; padding:6px 10px;">Cambiar cuenta</button>
       </div>
     </section>
 
@@ -454,6 +484,10 @@
       </div>
 
       <div id="panelGrades">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+          <span id="gradesSyncHint" style="font-size:0.82rem; color:var(--muted);"></span>
+          <button id="refreshGradesBtn" class="icon-btn" type="button" style="font-size:0.82rem; padding:6px 10px;">Actualizar del servidor</button>
+        </div>
         <div id="adminStatsRow" style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px;"></div>
         <div id="submissionsList"></div>
         <div id="submissionDetail" class="hidden" style="margin-top:16px;"></div>
@@ -712,6 +746,7 @@
     let currentSubmission = null;
     let currentRemoteSubmissionId = null;
     let currentRemoteCollection = null;
+    let currentRemoteCreatedOnServer = false;
     let currentRemoteSynced = false;
     let currentIndex = 0;
     let activeQuestionsSnapshot = [];
@@ -720,20 +755,30 @@
     let quizTimerInterval = null;
     let quizRemainingSeconds = 0;
     let editingQuestionId = null;
+    let authInitialized = false;
+    let bypassAuthGate = false;
 
-    function generateLinkSubmissionId() {
+    function randomHex(byteCount = 12) {
       if (window.crypto && typeof window.crypto.getRandomValues === "function") {
-        const bytes = new Uint8Array(16);
+        const bytes = new Uint8Array(byteCount);
         window.crypto.getRandomValues(bytes);
         let hex = "";
         for (let i = 0; i < bytes.length; i++) {
           hex += bytes[i].toString(16).padStart(2, "0");
         }
-        return `web_${hex}`;
+        return hex;
       }
       const randA = Math.random().toString(16).slice(2).padEnd(12, "0");
       const randB = Math.random().toString(16).slice(2).padEnd(12, "0");
-      return `web_${Date.now().toString(16)}${randA}${randB}`.slice(0, 36);
+      return `${Date.now().toString(16)}${randA}${randB}`.slice(0, byteCount * 2);
+    }
+
+    function generateLinkSubmissionId() {
+      return `web_${randomHex(16)}`;
+    }
+
+    function generateUserSubmissionId() {
+      return `sub_${randomHex(12)}`;
     }
 
     function toFirestoreAnswerValue(raw) {
@@ -750,6 +795,85 @@
           }
         }
       };
+    }
+
+    async function createUserSubmissionViaRest(idToken, subId, userId, studentInfo, totalQuestions) {
+      const docName = `projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents/submissions/${subId}`;
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents:commit?key=${firebaseConfig.apiKey}`;
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${idToken}`
+        },
+        body: JSON.stringify({
+          writes: [
+            {
+              update: {
+                name: docName,
+                fields: {
+                  userId: { stringValue: String(userId) },
+                  studentInfo: { stringValue: String(studentInfo) },
+                  status: { stringValue: "in_progress" },
+                  totalQuestions: { integerValue: String(totalQuestions) },
+                  answeredCount: { integerValue: "0" },
+                  correctCount: { integerValue: "0" },
+                  gradeScore: { doubleValue: 0 },
+                  answers: { arrayValue: { values: [] } }
+                }
+              },
+              updateTransforms: [
+                { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+                { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+              ],
+              currentDocument: { exists: false }
+            }
+          ]
+        })
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => "");
+        throw new Error(`REST user create HTTP ${resp.status}: ${errBody}`);
+      }
+    }
+
+    async function updateUserSubmissionViaRest(idToken, subId, status, answeredCount, correctCount, gradeScore, rawAnswers) {
+      const docName = `projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents/submissions/${subId}`;
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents:commit?key=${firebaseConfig.apiKey}`;
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${idToken}`
+        },
+        body: JSON.stringify({
+          writes: [
+            {
+              update: {
+                name: docName,
+                fields: {
+                  status: { stringValue: status },
+                  answeredCount: { integerValue: String(answeredCount) },
+                  correctCount: { integerValue: String(correctCount) },
+                  gradeScore: { doubleValue: Number(gradeScore) },
+                  answers: { arrayValue: { values: rawAnswers.map(toFirestoreAnswerValue) } }
+                }
+              },
+              updateMask: {
+                fieldPaths: ["status", "answeredCount", "correctCount", "gradeScore", "answers"]
+              },
+              updateTransforms: [
+                { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+              ],
+              currentDocument: { exists: true }
+            }
+          ]
+        })
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => "");
+        throw new Error(`REST user update HTTP ${resp.status}: ${errBody}`);
+      }
     }
 
     async function createLinkSubmissionViaRest(linkId, studentInfo, totalQuestions) {
@@ -824,6 +948,7 @@
     }
 
     const views = {
+      auth: document.getElementById("viewAuth"),
       register: document.getElementById("viewRegister"),
       quiz: document.getElementById("viewQuiz"),
       completed: document.getElementById("viewCompleted"),
@@ -837,8 +962,22 @@
       });
     }
 
+    function returnToEntryView() {
+      if (currentUser || bypassAuthGate) {
+        updateRegPill();
+        showView("register");
+      } else {
+        showView("auth");
+      }
+    }
+
     function isGlobalAdminUser(user) {
-      return Boolean(user && user.email === ADMIN_EMAIL && user.emailVerified === true);
+      return Boolean(
+        user &&
+        user.email &&
+        user.email.toLowerCase() === ADMIN_EMAIL &&
+        user.emailVerified === true
+      );
     }
 
     function cloneDefaults() {
@@ -1010,11 +1149,11 @@
       const studentLabel = document.getElementById("studentAuthLabel");
       const studentBtn = document.getElementById("studentSignInBtn");
       if (currentUser) {
-        studentLabel.textContent = `Conectado: ${currentUser.email || currentUser.displayName || "Google"}`;
+        studentLabel.textContent = `Sesión Google: ${currentUser.email || currentUser.displayName || "Conectado"}`;
         studentBtn.textContent = "Cambiar cuenta";
       } else {
-        studentLabel.textContent = "Tus datos y respuestas se guardan automáticamente en el servidor.";
-        studentBtn.textContent = "Conectar Google";
+        studentLabel.textContent = "Tus datos y respuestas se guardan en el servidor.";
+        studentBtn.textContent = "Iniciar sesión Google";
       }
 
       const statusEl = document.getElementById("adminServerStatus");
@@ -1031,30 +1170,38 @@
       } else if (currentUser) {
         statusEl.textContent = `Cuenta conectada (${currentUser.email})`;
         statusEl.className = "pill warn";
-        helpEl.textContent = `Para ver respuestas globales de todos los enlaces, conecta ${ADMIN_EMAIL} o abre Panel Administrador en la app Android.`;
+        helpEl.textContent = `Para ver respuestas globales de todos los estudiantes, conecta ${ADMIN_EMAIL} o abre Panel Administrador en la app Android.`;
         adminGoogleBtn.classList.remove("hidden");
         adminSignOutBtn.classList.remove("hidden");
       } else {
-        statusEl.textContent = "Respuestas de alumnos activas";
+        statusEl.textContent = "Sin conectar cuenta docente";
         statusEl.className = "pill warn";
-        helpEl.textContent = `Los alumnos guardan sus datos en el servidor automáticamente. Para ver todas las notas desde otro teléfono, conecta ${ADMIN_EMAIL} aquí (autoriza este dominio en Firebase Console) o abre la app Android.`;
+        helpEl.textContent = `Para ver todas las notas guardadas en el servidor desde cualquier dispositivo, conecta ${ADMIN_EMAIL} arriba.`;
         adminGoogleBtn.classList.remove("hidden");
         adminSignOutBtn.classList.add("hidden");
       }
       if (isGlobalAdminUser(currentUser)) {
         document.getElementById("domainAuthNotice").classList.add("hidden");
+        document.getElementById("authDomainNotice").classList.add("hidden");
       }
     }
 
     function showDomainAuthNotice() {
+      const host = window.location.hostname || window.location.origin;
+      const msg = `Para iniciar sesión con Google desde "${host}", copia este dominio y agrégalo una sola vez en Firebase Console > Authentication > Settings > Dominios autorizados.`;
+
       const box = document.getElementById("domainAuthNotice");
       const text = document.getElementById("domainAuthText");
-      const host = window.location.hostname || window.location.origin;
-      text.textContent = `Para conectar tu cuenta docente (${ADMIN_EMAIL}) desde "${host}", copia este dominio y agrégalo una sola vez en Firebase Console > Authentication > Settings > Dominios autorizados.`;
+      text.textContent = msg;
       box.classList.remove("hidden");
+
+      const authBox = document.getElementById("authDomainNotice");
+      const authText = document.getElementById("authDomainText");
+      authText.textContent = msg;
+      authBox.classList.remove("hidden");
     }
 
-    document.getElementById("copyHostDomainBtn").onclick = async () => {
+    async function copyDomainToClipboard() {
       const host = window.location.hostname || window.location.origin;
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1066,6 +1213,14 @@
       } catch {
         window.prompt("Copia este dominio para Firebase Console:", host);
       }
+    }
+
+    document.getElementById("copyHostDomainBtn").onclick = copyDomainToClipboard;
+    document.getElementById("authCopyDomainBtn").onclick = copyDomainToClipboard;
+    document.getElementById("authFallbackContinueBtn").onclick = () => {
+      bypassAuthGate = true;
+      updateRegPill();
+      showView("register");
     };
 
     getRedirectResult(auth).catch((err) => {
@@ -1075,7 +1230,17 @@
       }
     });
 
+    setTimeout(() => {
+      if (!authInitialized) {
+        document.getElementById("authCheckingNote").classList.add("hidden");
+      }
+    }, 1500);
+
     async function handleGoogleLogin() {
+      const authErrEl = document.getElementById("authErrorMsg");
+      authErrEl.classList.add("hidden");
+      const authBtn = document.getElementById("authGoogleBtn");
+      authBtn.disabled = true;
       try {
         await signInWithPopup(auth, googleProvider);
       } catch (err) {
@@ -1087,25 +1252,36 @@
             if (redirErr && redirErr.code === "auth/unauthorized-domain") {
               showDomainAuthNotice();
             } else {
-              alert("No se pudo iniciar sesión con Google: " + (redirErr.message || code));
+              authErrEl.textContent = "No se pudo iniciar sesión con Google: " + (redirErr.message || code);
+              authErrEl.classList.remove("hidden");
             }
           }
         } else if (code === "auth/unauthorized-domain") {
           showDomainAuthNotice();
-          if (views.adminDash.classList.contains("hidden")) {
-            alert(
-              `Para conectar Google en "${window.location.hostname}", agrega este dominio en Firebase Console > Authentication > Settings > Dominios autorizados.`
-            );
-          }
         } else if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
-          alert("No se pudo iniciar sesión con Google: " + (err.message || code));
+          authErrEl.textContent = "No se pudo iniciar sesión con Google: " + (err.message || code);
+          authErrEl.classList.remove("hidden");
         }
+      } finally {
+        authBtn.disabled = false;
       }
     }
 
-    document.getElementById("studentSignInBtn").onclick = handleGoogleLogin;
+    document.getElementById("authGoogleBtn").onclick = handleGoogleLogin;
+    document.getElementById("studentSignInBtn").onclick = async () => {
+      if (currentUser) {
+        bypassAuthGate = false;
+        await signOut(auth);
+        showView("auth");
+      } else {
+        await handleGoogleLogin();
+      }
+    };
     document.getElementById("adminGoogleBtn").onclick = handleGoogleLogin;
-    document.getElementById("adminSignOutBtn").onclick = () => signOut(auth);
+    document.getElementById("adminSignOutBtn").onclick = async () => {
+      bypassAuthGate = false;
+      await signOut(auth);
+    };
     document.getElementById("copyQuizLinkBtn").onclick = copyShareLinkToClipboard;
     document.getElementById("copyQuestionsLinkBtn").onclick = copyShareLinkToClipboard;
 
@@ -1303,6 +1479,93 @@
       }
     }
 
+    function mapRestSubmissionRow(r, collectionName) {
+      if (!r || !r.document || !r.document.fields) return null;
+      const f = r.document.fields;
+      const parts = r.document.name.split("/");
+      const docId = parts[parts.length - 1];
+      const rawAnswers = f.answers && f.answers.arrayValue && Array.isArray(f.answers.arrayValue.values)
+        ? f.answers.arrayValue.values.map((v) => {
+            const af = (v && v.mapValue && v.mapValue.fields) || {};
+            return {
+              question: (af.questionText && af.questionText.stringValue) || "",
+              selected: (af.selectedText && af.selectedText.stringValue) || "",
+              correctOption: (af.correctText && af.correctText.stringValue) || "",
+              correct: Boolean(af.correct && af.correct.booleanValue)
+            };
+          })
+        : [];
+      const createdAtMs = f.createdAt && f.createdAt.timestampValue ? Date.parse(f.createdAt.timestampValue) : 0;
+      const gradeVal = f.gradeScore
+        ? Number(f.gradeScore.doubleValue !== undefined ? f.gradeScore.doubleValue : (f.gradeScore.integerValue || 0))
+        : 0;
+      return {
+        id: docId,
+        collectionName,
+        source: (f.source && f.source.stringValue) || (collectionName === "link_submissions" ? "web_link" : "app"),
+        studentInfo: (f.studentInfo && f.studentInfo.stringValue) || "",
+        status: f.status && f.status.stringValue === "completed" ? "Completado" : "En curso",
+        totalQuestions: f.totalQuestions ? Number(f.totalQuestions.integerValue || 0) : 0,
+        correctCount: f.correctCount ? Number(f.correctCount.integerValue || 0) : 0,
+        gradeScore: gradeVal,
+        answers: rawAnswers,
+        createdAtMs
+      };
+    }
+
+    async function fetchAdminSubmissionsViaRest(user) {
+      if (!user) return;
+      const hintEl = document.getElementById("gradesSyncHint");
+      try {
+        const idToken = await user.getIdToken();
+        const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents:runQuery?key=${firebaseConfig.apiKey}`;
+        const runCol = async (colName) => {
+          const body = isGlobalAdminUser(user)
+            ? { structuredQuery: { from: [{ collectionId: colName }] } }
+            : {
+                structuredQuery: {
+                  from: [{ collectionId: colName }],
+                  where: {
+                    fieldFilter: {
+                      field: { fieldPath: "userId" },
+                      op: "EQUAL",
+                      value: { stringValue: user.uid }
+                    }
+                  }
+                }
+              };
+          const resp = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": `Bearer ${idToken}`
+            },
+            body: JSON.stringify(body)
+          });
+          if (!resp.ok) return { ok: false, items: [] };
+          const rows = await resp.json();
+          return { ok: true, items: rows.map((r) => mapRestSubmissionRow(r, colName)).filter(Boolean) };
+        };
+
+        if (isGlobalAdminUser(user)) {
+          const [restApp, restLinks] = await Promise.all([
+            runCol("submissions"),
+            runCol("link_submissions")
+          ]);
+          if (restApp.ok) appServerSubmissions = restApp.items;
+          if (restLinks.ok) linkServerSubmissions = restLinks.items;
+          if (hintEl) hintEl.textContent = `Sincronizado con el servidor (${appServerSubmissions.length + linkServerSubmissions.length} registros)`;
+        } else {
+          const restMine = await runCol("submissions");
+          if (restMine.ok) appServerSubmissions = restMine.items;
+          if (hintEl) hintEl.textContent = `Tus registros en el servidor: ${appServerSubmissions.length}`;
+        }
+        mergeAndRenderServerSubmissions();
+      } catch (err) {
+        console.warn("Error REST cargando calificaciones:", err);
+      }
+    }
+
     function subscribeSubmissionsForUser(user) {
       submissionsUnsubs.forEach((unsub) => {
         try { unsub(); } catch {}
@@ -1317,6 +1580,8 @@
         }
         return;
       }
+
+      fetchAdminSubmissionsViaRest(user);
 
       if (isGlobalAdminUser(user)) {
         const unsubApp = onSnapshot(
@@ -1357,9 +1622,20 @@
     }
 
     onAuthStateChanged(auth, async (user) => {
+      authInitialized = true;
+      document.getElementById("authCheckingNote").classList.add("hidden");
       currentUser = user;
       updateAuthUI();
       subscribeSubmissionsForUser(user);
+
+      if (user) {
+        if (!views.auth.classList.contains("hidden")) {
+          updateRegPill();
+          showView("register");
+        }
+      } else if (!bypassAuthGate && !views.register.classList.contains("hidden")) {
+        showView("auth");
+      }
 
       // If admin connects on web while local edits exist and server /questions is still empty, push them automatically
       if (isGlobalAdminUser(user) && serverQuestionsReady && serverQuestions.length === 0) {
@@ -1423,9 +1699,96 @@
       badge.className = quizRemainingSeconds <= 30 ? "pill danger mono" : "pill mono";
     }
 
+    async function ensureRemoteSubmissionCreated() {
+      if (currentRemoteCreatedOnServer && currentRemoteSubmissionId && currentRemoteCollection) {
+        return true;
+      }
+      if (!currentSubmission) return false;
+      const studentInfo = currentSubmission.studentInfo;
+      const totalQ = currentSubmission.totalQuestions || activeQuestionsSnapshot.length;
+
+      if (currentUser) {
+        const subId = currentRemoteSubmissionId && currentRemoteCollection === "submissions"
+          ? currentRemoteSubmissionId
+          : generateUserSubmissionId();
+        currentRemoteSubmissionId = subId;
+        currentRemoteCollection = "submissions";
+        currentSubmission.id = subId;
+        try {
+          await withTimeout(
+            setDoc(doc(db, "submissions", subId), {
+              userId: currentUser.uid,
+              studentInfo,
+              status: "in_progress",
+              totalQuestions: totalQ,
+              answeredCount: 0,
+              correctCount: 0,
+              gradeScore: 0,
+              answers: [],
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            }),
+            3500
+          );
+          currentRemoteCreatedOnServer = true;
+          return true;
+        } catch (sdkErr) {
+          console.warn("Error SDK creando /submissions, intentando REST autenticado:", sdkErr);
+          try {
+            const idToken = await currentUser.getIdToken();
+            await createUserSubmissionViaRest(idToken, subId, currentUser.uid, studentInfo, totalQ);
+            currentRemoteCreatedOnServer = true;
+            return true;
+          } catch (restErr) {
+            console.warn("Error REST creando /submissions:", restErr);
+            return false;
+          }
+        }
+      } else {
+        const linkId = currentRemoteSubmissionId && currentRemoteCollection === "link_submissions"
+          ? currentRemoteSubmissionId
+          : generateLinkSubmissionId();
+        currentRemoteSubmissionId = linkId;
+        currentRemoteCollection = "link_submissions";
+        currentSubmission.id = linkId;
+        currentSubmission.source = "web_link";
+        try {
+          await withTimeout(
+            setDoc(doc(db, "link_submissions", linkId), {
+              studentInfo,
+              status: "in_progress",
+              totalQuestions: totalQ,
+              answeredCount: 0,
+              correctCount: 0,
+              gradeScore: 0,
+              answers: [],
+              source: "web_link",
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            }),
+            3500
+          );
+          currentRemoteCreatedOnServer = true;
+          return true;
+        } catch (sdkErr) {
+          console.warn("Error SDK creando /link_submissions, intentando REST:", sdkErr);
+          try {
+            await createLinkSubmissionViaRest(linkId, studentInfo, totalQ);
+            currentRemoteCreatedOnServer = true;
+            return true;
+          } catch (restErr) {
+            console.warn("Error REST creando /link_submissions:", restErr);
+            return false;
+          }
+        }
+      }
+    }
+
     async function syncSubmissionToServer(isFinal) {
-      if (!currentRemoteSubmissionId || !currentRemoteCollection) return;
       currentRemoteSynced = false;
+      const created = await ensureRemoteSubmissionCreated();
+      if (!created || !currentRemoteSubmissionId || !currentRemoteCollection) return;
+
       const statusStr = isFinal ? "completed" : "in_progress";
       const rawAnswers = currentSubmission.answers.map((a) => a.raw);
       const correctCount = currentSubmission.answers.filter((a) => a.correct).length;
@@ -1444,7 +1807,23 @@
         currentRemoteSynced = true;
       } catch (err) {
         console.warn("Error SDK actualizando envío, intentando REST:", err);
-        if (currentRemoteCollection === "link_submissions") {
+        if (currentRemoteCollection === "submissions" && currentUser) {
+          try {
+            const idToken = await currentUser.getIdToken();
+            await updateUserSubmissionViaRest(
+              idToken,
+              currentRemoteSubmissionId,
+              statusStr,
+              rawAnswers.length,
+              correctCount,
+              currentSubmission.gradeScore,
+              rawAnswers
+            );
+            currentRemoteSynced = true;
+          } catch (restErr) {
+            console.warn("Error REST actualizando /submissions:", restErr);
+          }
+        } else if (currentRemoteCollection === "link_submissions") {
           try {
             await updateLinkSubmissionViaRest(
               currentRemoteSubmissionId,
@@ -1456,7 +1835,7 @@
             );
             currentRemoteSynced = true;
           } catch (restErr) {
-            console.warn("Error REST actualizando respuesta:", restErr);
+            console.warn("Error REST actualizando /link_submissions:", restErr);
           }
         }
       }
@@ -1470,7 +1849,7 @@
       document.getElementById("completedCorrect").textContent = `${correctCount} de ${activeQuestionsSnapshot.length} correctas`;
       document.getElementById("completedSyncNote").textContent = currentRemoteSynced
         ? "Tus respuestas y nota quedaron guardadas en el servidor."
-        : "Respuestas registradas en este navegador.";
+        : "Respuestas registradas localmente (verifica tu conexión).";
       showView("completed");
     }
 
@@ -1601,6 +1980,7 @@
       const configuredTimerSec = loadTimerSeconds();
       currentRemoteSubmissionId = null;
       currentRemoteCollection = null;
+      currentRemoteCreatedOnServer = false;
       currentRemoteSynced = false;
       quizEndedByTimeout = false;
       locked = false;
@@ -1618,54 +1998,7 @@
       btn.disabled = true;
       btn.textContent = "Registrando...";
       try {
-        if (currentUser) {
-          const docRef = await withTimeout(
-            addDoc(collection(db, "submissions"), {
-              userId: currentUser.uid,
-              studentInfo: val,
-              status: "in_progress",
-              totalQuestions: activeQuestionsSnapshot.length,
-              answeredCount: 0,
-              correctCount: 0,
-              gradeScore: 0,
-              answers: [],
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp()
-            }),
-            4000
-          );
-          currentRemoteSubmissionId = docRef.id;
-          currentRemoteCollection = "submissions";
-          currentSubmission.id = docRef.id;
-          currentRemoteSynced = true;
-        } else {
-          const linkId = generateLinkSubmissionId();
-          try {
-            await withTimeout(
-              setDoc(doc(db, "link_submissions", linkId), {
-                studentInfo: val,
-                status: "in_progress",
-                totalQuestions: activeQuestionsSnapshot.length,
-                answeredCount: 0,
-                correctCount: 0,
-                gradeScore: 0,
-                answers: [],
-                source: "web_link",
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp()
-              }),
-              3500
-            );
-          } catch (sdkErr) {
-            console.warn("Error SDK iniciando envío de enlace, intentando REST:", sdkErr);
-            await createLinkSubmissionViaRest(linkId, val, activeQuestionsSnapshot.length);
-          }
-          currentRemoteSubmissionId = linkId;
-          currentRemoteCollection = "link_submissions";
-          currentSubmission.id = linkId;
-          currentSubmission.source = "web_link";
-          currentRemoteSynced = true;
-        }
+        currentRemoteSynced = await ensureRemoteSubmissionCreated();
       } catch (fbErr) {
         console.warn("Error iniciando envío en Firestore:", fbErr);
       } finally {
@@ -1682,7 +2015,7 @@
 
     document.getElementById("nextStudentBtn").onclick = () => {
       document.getElementById("studentInput").value = "";
-      showView("register");
+      returnToEntryView();
     };
 
     document.getElementById("adminToggleBtn").onclick = () => {
@@ -1706,7 +2039,7 @@
       showView("adminPin");
     };
 
-    document.getElementById("pinBackBtn").onclick = () => showView("register");
+    document.getElementById("pinBackBtn").onclick = () => returnToEntryView();
 
     document.getElementById("pinSubmitBtn").onclick = () => {
       const savedPin = localStorage.getItem(STORAGE_PIN);
@@ -1735,14 +2068,14 @@
 
       pinErr.classList.add("hidden");
       updateAuthUI();
+      if (currentUser) fetchAdminSubmissionsViaRest(currentUser);
       renderAdminDashboard();
       renderQuestionsAdmin();
       showView("adminDash");
     };
 
     document.getElementById("adminCloseBtn").onclick = () => {
-      updateRegPill();
-      showView("register");
+      returnToEntryView();
     };
 
     // Admin Tabs
@@ -1751,11 +2084,20 @@
     const panelGrades = document.getElementById("panelGrades");
     const panelQuestions = document.getElementById("panelQuestions");
 
+    document.getElementById("refreshGradesBtn").onclick = async () => {
+      if (currentUser) {
+        await fetchAdminSubmissionsViaRest(currentUser);
+      } else {
+        renderAdminDashboard();
+      }
+    };
+
     tabGradesBtn.onclick = () => {
       tabGradesBtn.classList.add("active");
       tabQuestionsBtn.classList.remove("active");
       panelGrades.classList.remove("hidden");
       panelQuestions.classList.add("hidden");
+      if (currentUser) fetchAdminSubmissionsViaRest(currentUser);
       renderAdminDashboard();
     };
 
