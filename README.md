@@ -1,11 +1,14 @@
-<div align="center">
+# QuizAula — Evaluación Interactiva (Android + Web)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Aplicación Android desarrollada en **Kotlin + Jetpack Compose + Material 3** con respaldo en **Firebase Firestore** y autenticación **Google Sign-In**.
 
-  <h1>Built with AI Studio</h2>
+## Funcionalidades principales
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **Inicio directo (`Evaluación`)**: Registro en una sola barra (**Grado, Nombre y Apellido**) y botón **Guardar**.
+- **Evaluación de 4 preguntas**: Cada pregunta tiene 4 opciones de respuesta (1 correcta y 3 similares).
+- **Retroalimentación instantánea**: Al presionar una opción se marca en **verde** si es correcta o en **rojo** si es incorrecta, avanzando automáticamente a la siguiente pregunta.
+- **Panel Administrador privado**: Protegido con PIN de 4 dígitos para consultar los datos de cada estudiante, sus respuestas y su calificación.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## GitHub Pages
 
-</div>
+El archivo `index.html` en la raíz del repositorio permite publicar la vista web de **Evaluación** directamente con **GitHub Pages** (`Settings -> Pages -> Branch: main -> / (root)`) sin errores 404.

@@ -1,0 +1,344 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ALICE_UID = "alice_uid_123";
+const BOB_UID = "bob_uid_456";
+const ADMIN_UID = "admin_uid_789";
+const ADMIN_EMAIL = "belandrialfredo@gmail.com";
+
+const [emulatorHost, emulatorPortStr] = (
+  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
+).split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+function validPinHash() {
+  return "a".repeat(64);
+}
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Unauthenticated user cannot read or write submissions, settings, or questions", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const past = new Date(Date.now() - 1000);
+
+  await assertFails(unauthDb.collection("submissions").get());
+  await assertFails(
+    unauthDb.collection("submissions").doc("sub_1").set({
+      userId: ALICE_UID,
+      studentInfo: "5A - Juan Perez",
+      status: "in_progress",
+      totalQuestions: 8,
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("settings").doc("admin_config").get()
+  );
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("questions").get()
+  );
+});
+
+test("Student/owner can create in-progress submission, record live answers, and complete quiz", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const t1 = new Date(Date.now() - 5000);
+  const t2 = new Date(Date.now() - 2000);
+  const t3 = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("submissions").doc("sub_1").set({
+      userId: ALICE_UID,
+      studentInfo: "6°B - Sofía Mendoza",
+      status: "in_progress",
+      totalQuestions: 2,
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Live partial update after question 1
+  await assertSucceeds(
+    aliceDb.collection("submissions").doc("sub_1").update({
+      status: "in_progress",
+      answeredCount: 1,
+      correctCount: 1,
+      gradeScore: 5.0,
+      answers: [
+        {
+          questionId: "q1",
+          questionText: "¿Cuál es el planeta más grande del sistema solar?",
+          selectedIndex: 0,
+          selectedText: "Júpiter",
+          correctIndex: 0,
+          correctText: "Júpiter",
+          correct: true,
+        },
+      ],
+      updatedAt: t2,
+    })
+  );
+
+  // Complete quiz after question 2
+  await assertSucceeds(
+    aliceDb.collection("submissions").doc("sub_1").update({
+      status: "completed",
+      answeredCount: 2,
+      correctCount: 1,
+      gradeScore: 5.0,
+      answers: [
+        {
+          questionId: "q1",
+          questionText: "¿Cuál es el planeta más grande del sistema solar?",
+          selectedIndex: 0,
+          selectedText: "Júpiter",
+          correctIndex: 0,
+          correctText: "Júpiter",
+          correct: true,
+        },
+        {
+          questionId: "q2",
+          questionText: "¿Capital de Colombia?",
+          selectedIndex: 1,
+          selectedText: "Medellín",
+          correctIndex: 0,
+          correctText: "Bogotá",
+          correct: false,
+        },
+      ],
+      updatedAt: t3,
+    })
+  );
+
+  // Terminal state lock: non-admin cannot tamper after completion
+  await assertFails(
+    aliceDb.collection("submissions").doc("sub_1").update({
+      correctCount: 2,
+      gradeScore: 10.0,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Red Team: Shadow Update, @DocumentId injection, future timestamp, and cross-user isolation fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 2000);
+
+  // Reject @DocumentId `id` field
+  await assertFails(
+    aliceDb.collection("submissions").doc("sub_bad_id").set({
+      id: "sub_bad_id",
+      userId: ALICE_UID,
+      studentInfo: "4A - Luis",
+      status: "in_progress",
+      totalQuestions: 5,
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Reject Shadow Update ghost field
+  await assertFails(
+    aliceDb.collection("submissions").doc("sub_shadow").set({
+      userId: ALICE_UID,
+      studentInfo: "4A - Luis",
+      status: "in_progress",
+      totalQuestions: 5,
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      isVerified: true,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Reject future timestamp
+  await assertFails(
+    aliceDb.collection("submissions").doc("sub_future").set({
+      userId: ALICE_UID,
+      studentInfo: "4A - Luis",
+      status: "in_progress",
+      totalQuestions: 5,
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      createdAt: new Date(Date.now() + 60000),
+      updatedAt: past,
+    })
+  );
+
+  // Create valid submission for Alice
+  await assertSucceeds(
+    aliceDb.collection("submissions").doc("sub_alice").set({
+      userId: ALICE_UID,
+      studentInfo: "4A - Luis",
+      status: "in_progress",
+      totalQuestions: 5,
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Bob cannot get, list unfiltered, update, or delete Alice's submission
+  await assertFails(bobDb.collection("submissions").doc("sub_alice").get());
+  await assertFails(bobDb.collection("submissions").get());
+  await assertFails(
+    bobDb.collection("submissions").doc("sub_alice").update({
+      answeredCount: 1,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(bobDb.collection("submissions").doc("sub_alice").delete());
+
+  // Alice's filtered query succeeds
+  await assertSucceeds(
+    aliceDb.collection("submissions").where("userId", "==", ALICE_UID).get()
+  );
+});
+
+test("Email Spoofing & Admin Global Access: verified admin succeeds, unverified spoof fails", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const past = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("submissions").doc("sub_alice").set({
+      userId: ALICE_UID,
+      studentInfo: "5B - Carlos Ruiz",
+      status: "in_progress",
+      totalQuestions: 5,
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Spoofed admin with email_verified: false must fail
+  const spoofAdminDb = testEnv
+    .authenticatedContext("spoof_uid", {
+      email: ADMIN_EMAIL,
+      email_verified: false,
+    })
+    .firestore();
+  await assertFails(spoofAdminDb.collection("submissions").get());
+  await assertFails(spoofAdminDb.collection("submissions").doc("sub_alice").get());
+
+  // Verified admin can list all submissions globally
+  const verifiedAdminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+  await assertSucceeds(verifiedAdminDb.collection("submissions").get());
+  await assertSucceeds(verifiedAdminDb.collection("submissions").doc("sub_alice").get());
+});
+
+test("User-scoped admin PIN settings and custom questions enforce strict ownership & schema", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const t1 = new Date(Date.now() - 3000);
+  const t2 = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("settings").doc("admin_config").set({
+      pinHash: validPinHash(),
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Reject invalid hash format
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("settings").doc("bad_config").set({
+      pinHash: "1234",
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Bob cannot read Alice's settings
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("settings").doc("admin_config").get()
+  );
+
+  // Alice can create, list, update, and delete custom questions
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("questions").doc("q_1").set({
+      prompt: "¿En qué año llegó el ser humano a la Luna?",
+      options: ["1969", "1959", "1979", "1965"],
+      correctIndex: 0,
+      category: "Historia",
+      orderIndex: 0,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("questions").get()
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("questions").doc("q_1").update({
+      prompt: "¿En qué año ocurrió el alunizaje del Apolo 11?",
+      options: ["1969", "1959", "1979", "1965"],
+      correctIndex: 0,
+      category: "Historia",
+      orderIndex: 0,
+      updatedAt: t2,
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("questions").get()
+  );
+});

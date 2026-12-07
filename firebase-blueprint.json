@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "QuizSubmission": {
+      "title": "QuizSubmission",
+      "description": "Student quiz registration, real-time answer records, and computed grade score.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the device/student session."
+        },
+        "studentInfo": {
+          "type": "string",
+          "description": "Single-bar student registration entry (grado, nombre y apellido)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["in_progress", "completed"],
+          "description": "Lifecycle status of the quiz submission."
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "description": "Total number of questions in the quiz."
+        },
+        "answeredCount": {
+          "type": "integer",
+          "description": "Number of questions answered so far."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Number of questions answered correctly."
+        },
+        "gradeScore": {
+          "type": "number",
+          "description": "Calculated grade on a 0.0 to 10.0 scale."
+        },
+        "answers": {
+          "type": "array",
+          "description": "Ordered list of recorded question answers."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when quiz started (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest answer update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "studentInfo",
+        "status",
+        "totalQuestions",
+        "answeredCount",
+        "correctCount",
+        "gradeScore",
+        "answers",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "Hashed administrator PIN protecting access to the Admin Panel.",
+      "type": "object",
+      "properties": {
+        "pinHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the 4-digit admin PIN."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin config was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin config was updated."
+        }
+      },
+      "required": ["pinHash", "createdAt", "updatedAt"]
+    },
+    "QuizQuestion": {
+      "title": "QuizQuestion",
+      "description": "Multiple-choice quiz question with 4 options and 1 correct index.",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "description": "Question prompt text."
+        },
+        "options": {
+          "type": "array",
+          "description": "Exactly 4 answer choices (1 correct, 3 similar distractors)."
+        },
+        "correctIndex": {
+          "type": "integer",
+          "description": "Zero-based index (0..3) of the correct option."
+        },
+        "category": {
+          "type": "string",
+          "description": "Subject/category label."
+        },
+        "orderIndex": {
+          "type": "integer",
+          "description": "Sort order in the quiz."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when question was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when question was updated."
+        }
+      },
+      "required": [
+        "prompt",
+        "options",
+        "correctIndex",
+        "category",
+        "orderIndex",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/QuizSubmission" },
+      "description": "Live student quiz submissions visible to the session owner and global admin."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AdminConfig" },
+      "description": "Private per-user administrator PIN settings."
+    },
+    "/users/{userId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/QuizQuestion" },
+      "description": "Customizable quiz questions owned by the administrator."
+    }
+  }
+}

@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">QuizAula</string>
+    <string name="auth_title">Evaluación</string>
+    <string name="auth_button">Iniciar sesión con Google</string>
+    <string name="reg_title">Evaluación</string>
+    <string name="reg_field_label">Grado, Nombre y Apellido</string>
+    <string name="reg_field_placeholder">Ej: 5°A - María López</string>
+    <string name="reg_save_button">Guardar</string>
+    <string name="admin_panel_title">Panel Administrador</string>
+    <string name="admin_locked_subtitle">Acceso exclusivo para el docente o administrador.</string>
+</resources>

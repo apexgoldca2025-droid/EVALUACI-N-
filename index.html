@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Evaluación · QuizAula</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --primary: #1e3a8a;
+      --primary-soft: #dbeafe;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --green: #16a34a;
+      --green-bg: #dcfce7;
+      --red: #dc2626;
+      --red-bg: #fee2e2;
+      --amber: #d97706;
+      --amber-bg: #fef3c7;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      background: linear-gradient(180deg, #eff6ff 0%, var(--bg) 45%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 720px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 16px 20px;
+    }
+
+    .brand {
+      font-family: "Outfit", sans-serif;
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--primary);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .icon-btn:hover { background: var(--primary-soft); }
+
+    main {
+      flex: 1;
+      width: 100%;
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 8px 20px 40px;
+    }
+
+    .card {
+      background: var(--surface);
+      border-radius: 22px;
+      padding: 24px;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+      border: 1px solid rgba(203, 213, 225, 0.55);
+    }
+
+    h1, h2, h3 {
+      font-family: "Outfit", sans-serif;
+      margin-top: 0;
+    }
+
+    .input-field {
+      width: 100%;
+      padding: 15px 16px;
+      border-radius: 14px;
+      border: 1.5px solid var(--border);
+      font-size: 1rem;
+      font-family: inherit;
+      outline: none;
+      margin-bottom: 14px;
+    }
+    .input-field:focus { border-color: var(--primary); }
+
+    .btn-primary {
+      width: 100%;
+      padding: 15px 18px;
+      border-radius: 14px;
+      border: none;
+      background: var(--primary);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .progress-wrap {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 10px;
+    }
+    .pill {
+      background: var(--primary-soft);
+      color: var(--primary);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    .mono {
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 700;
+    }
+    .progress-bar {
+      height: 9px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--primary);
+      transition: width 0.25s ease;
+    }
+
+    .options {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .option-btn {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      text-align: left;
+      padding: 15px 16px;
+      border-radius: 16px;
+      border: 1.5px solid var(--border);
+      background: var(--surface);
+      font-size: 1rem;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .option-btn:hover:not(:disabled) { border-color: var(--primary); }
+    .option-btn.correct {
+      background: var(--green-bg);
+      border-color: var(--green);
+      color: #14532d;
+      font-weight: 700;
+    }
+    .option-btn.wrong {
+      background: var(--red-bg);
+      border-color: var(--red);
+      color: #7f1d1d;
+      font-weight: 700;
+    }
+
+    .letter {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .option-btn.correct .letter { background: var(--green); color: #fff; }
+    .option-btn.wrong .letter { background: var(--red); color: #fff; }
+
+    .error-msg {
+      color: var(--red);
+      font-size: 0.9rem;
+      margin: -6px 0 12px;
+    }
+
+    .sub-item {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .sub-item:hover { background: #f8fafc; }
+
+    .score-badge {
+      padding: 8px 12px;
+      border-radius: 12px;
+      text-align: center;
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 700;
+    }
+    .score-high { background: var(--green-bg); color: var(--green); }
+    .score-low { background: var(--red-bg); color: var(--red); }
+
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Evaluación</div>
+    <button id="adminToggleBtn" class="icon-btn" type="button">Panel Administrador</button>
+  </header>
+
+  <main>
+    <!-- Registration View -->
+    <section id="viewRegister" class="card">
+      <h1>Evaluación</h1>
+      <input
+        id="studentInput"
+        class="input-field"
+        type="text"
+        maxlength="120"
+        placeholder="Grado, Nombre y Apellido (Ej: 5°A - María López)"
+        aria-label="Grado, Nombre y Apellido"
+      />
+      <p id="regError" class="error-msg hidden"></p>
+      <button id="saveStartBtn" class="btn-primary" type="button">Guardar</button>
+    </section>
+
+    <!-- Quiz View -->
+    <section id="viewQuiz" class="card hidden">
+      <div class="progress-wrap">
+        <span id="studentBadge" class="pill"></span>
+        <span id="questionCounter" class="mono">1 / 4</span>
+      </div>
+      <div class="progress-bar"><div id="progressFill" class="progress-fill" style="width:0%"></div></div>
+      <span id="questionCategory" class="pill"></span>
+      <h2 id="questionPrompt" style="margin-top:12px;"></h2>
+      <div id="optionsContainer" class="options"></div>
+    </section>
+
+    <!-- Completed View -->
+    <section id="viewCompleted" class="card hidden" style="text-align:center;">
+      <h2>¡Evaluación Completada!</h2>
+      <p id="completedStudent" style="font-weight:700; color:var(--primary);"></p>
+      <div style="margin:18px 0; padding:18px; border-radius:16px; background:#f8fafc;">
+        <div style="font-size:0.85rem; color:var(--muted);">CALIFICACIÓN</div>
+        <div id="completedGrade" class="mono" style="font-size:2rem; margin:6px 0;"></div>
+        <div id="completedCorrect" style="color:var(--muted);"></div>
+      </div>
+      <button id="nextStudentBtn" class="btn-primary" type="button">Nuevo Estudiante</button>
+    </section>
+
+    <!-- Admin PIN Gate -->
+    <section id="viewAdminPin" class="card hidden">
+      <h2 id="pinTitle">Panel Administrador</h2>
+      <p id="pinSubtitle" style="color:var(--muted);"></p>
+      <input id="pinInput" class="input-field" type="password" inputmode="numeric" maxlength="4" placeholder="PIN de 4 dígitos" />
+      <input id="pinConfirmInput" class="input-field hidden" type="password" inputmode="numeric" maxlength="4" placeholder="Confirmar PIN" />
+      <p id="pinError" class="error-msg hidden"></p>
+      <button id="pinSubmitBtn" class="btn-primary" type="button">Entrar</button>
+      <button id="pinBackBtn" class="icon-btn" type="button" style="width:100%; justify-content:center; margin-top:10px;">Volver</button>
+    </section>
+
+    <!-- Admin Dashboard -->
+    <section id="viewAdminDashboard" class="card hidden">
+      <div class="progress-wrap">
+        <h2 style="margin:0;">Calificaciones</h2>
+        <button id="adminCloseBtn" class="icon-btn" type="button">Cerrar Panel</button>
+      </div>
+      <div id="submissionsList"></div>
+      <div id="submissionDetail" class="hidden" style="margin-top:16px;"></div>
+    </section>
+  </main>
+
+  <script>
+    const QUESTIONS = [
+      {
+        id: "q1",
+        category: "Ciencias",
+        prompt: "¿Cuál es el planeta más cercano al Sol en el sistema solar?",
+        options: ["Venus", "Mercurio", "Marte", "Plutón"],
+        correctIndex: 1
+      },
+      {
+        id: "q2",
+        category: "Historia",
+        prompt: "¿En qué año llegó Cristóbal Colón por primera vez a América?",
+        options: ["1492", "1498", "1482", "1502"],
+        correctIndex: 0
+      },
+      {
+        id: "q3",
+        category: "Matemáticas",
+        prompt: "¿Cuál es el resultado exacto de multiplicar 12 × 8?",
+        options: ["86", "94", "96", "98"],
+        correctIndex: 2
+      },
+      {
+        id: "q4",
+        category: "Geografía",
+        prompt: "¿Cuál es el río más largo y caudaloso de América del Sur?",
+        options: ["Río Orinoco", "Río Paraná", "Río Magdalena", "Río Amazonas"],
+        correctIndex: 3
+      }
+    ];
+
+    const STORAGE_SUBMISSIONS = "quizaula_submissions_v1";
+    const STORAGE_PIN = "quizaula_admin_pin_v1";
+
+    let currentSubmission = null;
+    let currentIndex = 0;
+    let locked = false;
+
+    const views = {
+      register: document.getElementById("viewRegister"),
+      quiz: document.getElementById("viewQuiz"),
+      completed: document.getElementById("viewCompleted"),
+      adminPin: document.getElementById("viewAdminPin"),
+      adminDash: document.getElementById("viewAdminDashboard")
+    };
+
+    function showView(name) {
+      Object.entries(views).forEach(([k, el]) => {
+        el.classList.toggle("hidden", k !== name);
+      });
+    }
+
+    function loadSubmissions() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_SUBMISSIONS) || "[]");
+      } catch {
+        return [];
+      }
+    }
+
+    function saveSubmissions(list) {
+      localStorage.setItem(STORAGE_SUBMISSIONS, JSON.stringify(list));
+    }
+
+    function upsertSubmission(sub) {
+      const list = loadSubmissions();
+      const idx = list.findIndex((s) => s.id === sub.id);
+      if (idx >= 0) list[idx] = sub;
+      else list.unshift(sub);
+      saveSubmissions(list);
+    }
+
+    function renderQuestion() {
+      const q = QUESTIONS[currentIndex];
+      document.getElementById("studentBadge").textContent = currentSubmission.studentInfo;
+      document.getElementById("questionCounter").textContent = `${currentIndex + 1} / ${QUESTIONS.length}`;
+      document.getElementById("progressFill").style.width = `${(currentIndex / QUESTIONS.length) * 100}%`;
+      document.getElementById("questionCategory").textContent = q.category;
+      document.getElementById("questionPrompt").textContent = q.prompt;
+
+      const container = document.getElementById("optionsContainer");
+      container.innerHTML = "";
+      const letters = ["A", "B", "C", "D"];
+
+      q.options.forEach((opt, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "option-btn";
+        btn.innerHTML = `<span class="letter">${letters[idx]}</span><span>${opt}</span>`;
+        btn.onclick = () => handleAnswer(idx, btn);
+        container.appendChild(btn);
+      });
+    }
+
+    function handleAnswer(selectedIndex, btnEl) {
+      if (locked) return;
+      locked = true;
+
+      const q = QUESTIONS[currentIndex];
+      const isCorrect = selectedIndex === q.correctIndex;
+      btnEl.classList.add(isCorrect ? "correct" : "wrong");
+
+      document.querySelectorAll(".option-btn").forEach((b) => (b.disabled = true));
+
+      currentSubmission.answers.push({
+        question: q.prompt,
+        selected: q.options[selectedIndex],
+        correctOption: q.options[q.correctIndex],
+        correct: isCorrect
+      });
+
+      const correctCount = currentSubmission.answers.filter((a) => a.correct).length;
+      currentSubmission.correctCount = correctCount;
+      currentSubmission.gradeScore = Math.round((correctCount / QUESTIONS.length) * 100) / 10;
+      const isFinal = currentIndex === QUESTIONS.length - 1;
+      currentSubmission.status = isFinal ? "Completado" : "En curso";
+      upsertSubmission(currentSubmission);
+
+      document.getElementById("progressFill").style.width = `${((currentIndex + 1) / QUESTIONS.length) * 100}%`;
+
+      setTimeout(() => {
+        locked = false;
+        if (isFinal) {
+          document.getElementById("completedStudent").textContent = currentSubmission.studentInfo;
+          document.getElementById("completedGrade").textContent = `${currentSubmission.gradeScore.toFixed(1)} / 10`;
+          document.getElementById("completedCorrect").textContent = `${correctCount} de ${QUESTIONS.length} correctas`;
+          showView("completed");
+        } else {
+          currentIndex += 1;
+          renderQuestion();
+        }
+      }, 850);
+    }
+
+    document.getElementById("saveStartBtn").onclick = () => {
+      const input = document.getElementById("studentInput");
+      const err = document.getElementById("regError");
+      const val = input.value.trim();
+      if (val.length < 3) {
+        err.textContent = "Ingresa grado, nombre y apellido.";
+        err.classList.remove("hidden");
+        return;
+      }
+      err.classList.add("hidden");
+      currentSubmission = {
+        id: "sub_" + Date.now(),
+        studentInfo: val,
+        status: "En curso",
+        correctCount: 0,
+        gradeScore: 0,
+        answers: []
+      };
+      currentIndex = 0;
+      upsertSubmission(currentSubmission);
+      showView("quiz");
+      renderQuestion();
+    };
+
+    document.getElementById("nextStudentBtn").onclick = () => {
+      document.getElementById("studentInput").value = "";
+      showView("register");
+    };
+
+    document.getElementById("adminToggleBtn").onclick = () => {
+      const savedPin = localStorage.getItem(STORAGE_PIN);
+      const pinInput = document.getElementById("pinInput");
+      const confirmInput = document.getElementById("pinConfirmInput");
+      const pinErr = document.getElementById("pinError");
+      pinInput.value = "";
+      confirmInput.value = "";
+      pinErr.classList.add("hidden");
+
+      if (!savedPin) {
+        document.getElementById("pinTitle").textContent = "Configura tu PIN privado";
+        document.getElementById("pinSubtitle").textContent = "Crea un PIN de 4 dígitos para entrar al panel administrador.";
+        confirmInput.classList.remove("hidden");
+      } else {
+        document.getElementById("pinTitle").textContent = "Solo Administrador";
+        document.getElementById("pinSubtitle").textContent = "Ingresa tu PIN de 4 dígitos.";
+        confirmInput.classList.add("hidden");
+      }
+      showView("adminPin");
+    };
+
+    document.getElementById("pinBackBtn").onclick = () => showView("register");
+
+    document.getElementById("pinSubmitBtn").onclick = () => {
+      const savedPin = localStorage.getItem(STORAGE_PIN);
+      const pin = document.getElementById("pinInput").value.trim();
+      const confirmPin = document.getElementById("pinConfirmInput").value.trim();
+      const pinErr = document.getElementById("pinError");
+
+      if (!/^\d{4}$/.test(pin)) {
+        pinErr.textContent = "El PIN debe tener 4 dígitos.";
+        pinErr.classList.remove("hidden");
+        return;
+      }
+
+      if (!savedPin) {
+        if (pin !== confirmPin) {
+          pinErr.textContent = "Los PIN no coinciden.";
+          pinErr.classList.remove("hidden");
+          return;
+        }
+        localStorage.setItem(STORAGE_PIN, pin);
+      } else if (pin !== savedPin) {
+        pinErr.textContent = "PIN incorrecto.";
+        pinErr.classList.remove("hidden");
+        return;
+      }
+
+      pinErr.classList.add("hidden");
+      renderAdminDashboard();
+      showView("adminDash");
+    };
+
+    document.getElementById("adminCloseBtn").onclick = () => showView("register");
+
+    function renderAdminDashboard() {
+      const list = loadSubmissions();
+      const container = document.getElementById("submissionsList");
+      const detail = document.getElementById("submissionDetail");
+      detail.classList.add("hidden");
+      container.innerHTML = "";
+
+      if (list.length === 0) {
+        container.innerHTML = `<p style="color:var(--muted);">Aún no hay evaluaciones registradas.</p>`;
+        return;
+      }
+
+      list.forEach((sub) => {
+        const div = document.createElement("div");
+        div.className = "sub-item";
+
+        const left = document.createElement("div");
+        const title = document.createElement("div");
+        title.style.fontWeight = "700";
+        title.textContent = sub.studentInfo;
+        const meta = document.createElement("div");
+        meta.style.fontSize = "0.85rem";
+        meta.style.color = "var(--muted)";
+        meta.textContent = `${sub.status} · ${sub.answers.length}/${QUESTIONS.length} resp.`;
+        left.append(title, meta);
+
+        const badge = document.createElement("div");
+        const scoreCls = sub.gradeScore >= 6 ? "score-high" : "score-low";
+        badge.className = `score-badge ${scoreCls}`;
+        badge.textContent = Number(sub.gradeScore).toFixed(1);
+
+        div.append(left, badge);
+        div.onclick = () => {
+          detail.classList.remove("hidden");
+          detail.replaceChildren();
+
+          const heading = document.createElement("h3");
+          heading.textContent = `${sub.studentInfo} — Nota: ${Number(sub.gradeScore).toFixed(1)} / 10`;
+          detail.appendChild(heading);
+
+          sub.answers.forEach((a, i) => {
+            const item = document.createElement("div");
+            item.style.padding = "10px 12px";
+            item.style.borderRadius = "12px";
+            item.style.marginBottom = "8px";
+            item.style.background = a.correct ? "var(--green-bg)" : "var(--red-bg)";
+
+            const qLine = document.createElement("div");
+            qLine.style.fontWeight = "600";
+            qLine.textContent = `${i + 1}. ${a.question}`;
+
+            const aLine = document.createElement("div");
+            aLine.textContent = `Respondió: ${a.selected} ` + (a.correct ? "✓" : `✗ (Correcta: ${a.correctOption})`);
+
+            item.append(qLine, aLine);
+            detail.appendChild(item);
+          });
+        };
+        container.appendChild(div);
+      });
+    }
+  </script>
+</body>
+</html>

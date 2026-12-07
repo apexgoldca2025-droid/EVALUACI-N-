@@ -1,0 +1,6 @@
+{
+  "name": "QuizAula",
+  "description": "Aplicación de quiz interactivo con registro en una sola barra, retroalimentación verde/rojo automática y panel administrador de calificaciones.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
