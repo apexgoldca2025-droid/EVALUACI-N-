@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -198,9 +199,9 @@ fun QuizActiveScreen(
                         Card(
                             shape = RoundedCornerShape(24.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+                                containerColor = Color.Transparent
                             ),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -244,7 +245,7 @@ fun QuizActiveScreen(
                                 targetValue = when {
                                     isSelected && isCorrect -> quizColors.correctContainer
                                     isSelected && !isCorrect -> quizColors.wrongContainer
-                                    else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+                                    else -> MaterialTheme.colorScheme.surface
                                 },
                                 animationSpec = tween(180),
                                 label = "option_bg_$optionIndex"
@@ -403,9 +404,9 @@ fun QuizCompletedScreen(
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                        containerColor = MaterialTheme.colorScheme.surface
                     ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(

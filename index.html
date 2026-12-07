@@ -103,12 +103,22 @@
     }
 
     .card {
-      background: rgba(255, 255, 255, 0.86);
-      backdrop-filter: blur(2px);
+      background: var(--surface);
       border-radius: 22px;
       padding: 24px;
       box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
       border: 1px solid rgba(203, 213, 225, 0.55);
+    }
+
+    #viewQuiz.card {
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      padding: 12px 4px;
+    }
+
+    #questionPrompt {
+      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
     }
 
     h1, h2, h3 {
@@ -192,7 +202,8 @@
       padding: 15px 16px;
       border-radius: 16px;
       border: 1.5px solid var(--border);
-      background: rgba(255, 255, 255, 0.86);
+      background: var(--surface);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
       font-size: 1rem;
       font-weight: 500;
       font-family: inherit;
