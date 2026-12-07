@@ -79,6 +79,14 @@ class QuizViewModel(
 
     val isGlobalAdmin: Boolean = repository.isGlobalAdmin()
 
+    init {
+        if (isGlobalAdmin) {
+            viewModelScope.launch {
+                repository.migrateLegacyUserQuestionsIfNeeded(currentUserId)
+            }
+        }
+    }
+
     private val _uiState = MutableStateFlow(QuizUiState())
     val uiState: StateFlow<QuizUiState> = _uiState.asStateFlow()
 

@@ -542,4 +542,37 @@ class QuizRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun migrateLegacyUserQuestionsIfNeeded(userId: String) {
+        try {
+            val uid = requireUserId()
+            if (uid != userId) return
+            val sharedSnap = db.collection("questions")
+                .whereEqualTo("published", true)
+                .limit(1)
+                .get()
+                .await()
+            if (!sharedSnap.isEmpty) return
+
+            val legacySnap = db.collection("users")
+                .document(uid)
+                .collection("questions")
+                .get()
+                .await()
+            if (legacySnap.isEmpty) return
+
+            val legacyQuestions = legacySnap.toObjects(
+                QuizQuestion::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedBy { it.orderIndex }
+
+            if (legacyQuestions.isNotEmpty()) {
+                replaceAllSharedQuestions(legacyQuestions)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Non-fatal background migration
+        }
+    }
 }

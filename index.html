@@ -416,6 +416,7 @@
       <div class="progress-wrap">
         <h2 style="margin:0;">Panel Administrador</h2>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="copyQuizLinkBtn" class="icon-btn" type="button" style="background:var(--primary-soft); border-color:var(--primary);">Copiar enlace</button>
           <button id="openResetModalBtn" class="icon-btn danger" type="button">Restablecer datos</button>
           <button id="adminCloseBtn" class="icon-btn" type="button">Cerrar Panel</button>
         </div>
@@ -430,6 +431,7 @@
           </div>
         </div>
         <p id="adminServerHelp" style="margin:0; font-size:0.84rem; color:var(--muted);"></p>
+        <p id="copyLinkFeedback" class="hidden" style="margin:0; font-size:0.84rem; font-weight:600; color:var(--green);"></p>
       </div>
 
       <div class="tabs">
@@ -445,7 +447,10 @@
       <div id="panelQuestions" class="hidden">
         <div class="progress-wrap" style="margin-bottom:14px;">
           <span id="questionsCountLabel" style="font-weight:600; color:var(--muted);"></span>
-          <button id="addQuestionBtn" class="icon-btn" type="button">+ Agregar pregunta</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button id="copyQuestionsLinkBtn" class="icon-btn" type="button">Copiar enlace para alumnos</button>
+            <button id="addQuestionBtn" class="icon-btn" type="button">+ Agregar pregunta</button>
+          </div>
         </div>
         <div id="questionsAdminList"></div>
       </div>
@@ -580,9 +585,69 @@
 
     let currentUser = null;
     let serverQuestions = [];
+    let serverMaxUpdatedMs = 0;
     let serverQuestionsReady = false;
     let serverSubmissions = [];
     let submissionsUnsub = null;
+
+    let resolveInitialServerLoad;
+    const initialServerLoadPromise = new Promise((res) => {
+      resolveInitialServerLoad = res;
+    });
+
+    function encodeQuizParam(questionsList) {
+      const payload = {
+        v: Date.now(),
+        q: questionsList.map((item) => [
+          item.category || "General",
+          item.prompt || "",
+          (item.options || []).slice(0, 4),
+          Number(item.correctIndex || 0)
+        ])
+      };
+      const json = JSON.stringify(payload);
+      const bytes = new TextEncoder().encode(json);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) {
+        bin += String.fromCharCode(bytes[i]);
+      }
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+
+    function decodeQuizParam(token) {
+      if (!token) return null;
+      try {
+        let b64 = token.replace(/-/g, "+").replace(/_/g, "/");
+        while (b64.length % 4) b64 += "=";
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        const json = new TextDecoder().decode(bytes);
+        const parsed = JSON.parse(json);
+        if (!parsed || !Array.isArray(parsed.q) || parsed.q.length === 0) return null;
+        const list = parsed.q
+          .map((row, idx) => ({
+            id: `link_q_${idx + 1}`,
+            category: String(row[0] || "General"),
+            prompt: String(row[1] || ""),
+            options: Array.isArray(row[2]) ? row[2].slice(0, 4).map(String) : ["", "", "", ""],
+            correctIndex: Number(row[3] || 0),
+            orderIndex: idx
+          }))
+          .filter((x) => x.prompt.length >= 3 && x.options.length === 4);
+        if (list.length === 0) return null;
+        return { versionMs: Number(parsed.v || 0), questions: list };
+      } catch {
+        return null;
+      }
+    }
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const decodedFromUrl = decodeQuizParam(urlParams.get("quiz"));
+    let urlSharedQuestions = decodedFromUrl ? decodedFromUrl.questions : [];
+    let urlVersionMs = decodedFromUrl ? decodedFromUrl.versionMs : 0;
 
     let currentSubmission = null;
     let currentRemoteSubmissionId = null;
@@ -613,24 +678,79 @@
       return DEFAULT_QUESTIONS.map((q) => ({ ...q, options: [...q.options] }));
     }
 
-    function loadQuestions() {
-      if (serverQuestions.length > 0) {
-        return serverQuestions.map((q) => ({ ...q, options: [...q.options] }));
-      }
+    function loadLocalQuestions() {
       try {
         const raw = localStorage.getItem(STORAGE_QUESTIONS);
-        if (!raw) return cloneDefaults();
+        if (!raw) return null;
         const parsed = JSON.parse(raw);
-        return Array.isArray(parsed) && parsed.length > 0 ? parsed : cloneDefaults();
+        return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
       } catch {
-        return cloneDefaults();
+        return null;
       }
+    }
+
+    function loadQuestions() {
+      if (serverQuestions.length > 0 && (urlSharedQuestions.length === 0 || serverMaxUpdatedMs >= urlVersionMs)) {
+        return serverQuestions.map((q) => ({ ...q, options: [...q.options] }));
+      }
+      if (urlSharedQuestions.length > 0) {
+        return urlSharedQuestions.map((q) => ({ ...q, options: [...q.options] }));
+      }
+      const local = loadLocalQuestions();
+      if (local) return local;
+      return cloneDefaults();
     }
 
     function cacheQuestionsLocally(list) {
       try {
         localStorage.setItem(STORAGE_QUESTIONS, JSON.stringify(list));
       } catch {}
+    }
+
+    function buildShareUrl(questionsList) {
+      const base = `${window.location.origin}${window.location.pathname}`;
+      if (isGlobalAdminUser(currentUser) && serverQuestions.length > 0) {
+        return base;
+      }
+      const token = encodeQuizParam(questionsList);
+      return `${base}?quiz=${token}`;
+    }
+
+    function syncUrlStateWithQuestions(questionsList) {
+      const token = encodeQuizParam(questionsList);
+      urlSharedQuestions = questionsList.map((q) => ({ ...q, options: [...q.options] }));
+      urlVersionMs = Date.now();
+      const targetUrl = isGlobalAdminUser(currentUser) && serverQuestions.length > 0
+        ? window.location.pathname
+        : `${window.location.pathname}?quiz=${token}`;
+      try {
+        window.history.replaceState(null, "", targetUrl);
+      } catch {}
+    }
+
+    async function copyShareLinkToClipboard() {
+      const questionsList = loadQuestions();
+      const shareUrl = buildShareUrl(questionsList);
+      const feedback = document.getElementById("copyLinkFeedback");
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(shareUrl);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = shareUrl;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+        feedback.textContent = "Enlace copiado. Compártelo y tus alumnos verán estas preguntas automáticamente.";
+        feedback.classList.remove("hidden");
+        setTimeout(() => feedback.classList.add("hidden"), 5000);
+      } catch {
+        window.prompt("Copia este enlace actualizado para tus alumnos:", shareUrl);
+      }
     }
 
     function loadLocalSubmissions() {
@@ -658,10 +778,16 @@
     function updateRegPill() {
       const list = loadQuestions();
       const pill = document.getElementById("regSyncPill");
-      pill.textContent = serverQuestionsReady
-        ? `${list.length} preguntas · En línea`
-        : `${list.length} preguntas`;
-      pill.className = serverQuestionsReady ? "pill ok" : "pill";
+      if (serverQuestions.length > 0) {
+        pill.textContent = `${list.length} preguntas · Servidor`;
+        pill.className = "pill ok";
+      } else if (urlSharedQuestions.length > 0) {
+        pill.textContent = `${list.length} preguntas · Enlace`;
+        pill.className = "pill ok";
+      } else {
+        pill.textContent = `${list.length} preguntas`;
+        pill.className = "pill";
+      }
     }
 
     function updateAuthUI() {
@@ -683,19 +809,19 @@
       if (isGlobalAdminUser(currentUser)) {
         statusEl.textContent = `Servidor conectado (${currentUser.email})`;
         statusEl.className = "pill ok";
-        helpEl.textContent = "Cada pregunta que agregues, edites o elimines se guarda en el servidor y se actualiza para todos los enlaces.";
+        helpEl.textContent = "Los cambios se guardan en el servidor para todos los dispositivos y enlaces.";
         adminGoogleBtn.classList.add("hidden");
         adminSignOutBtn.classList.remove("hidden");
       } else if (currentUser) {
-        statusEl.textContent = `Cuenta conectada sin permisos admin (${currentUser.email})`;
+        statusEl.textContent = `Cuenta conectada (${currentUser.email})`;
         statusEl.className = "pill warn";
-        helpEl.textContent = `Inicia sesión con ${ADMIN_EMAIL} para guardar y sincronizar preguntas en el servidor para todos los enlaces.`;
+        helpEl.textContent = `Usa "Copiar enlace para alumnos" tras editar, o conecta ${ADMIN_EMAIL} para guardar en la nube.`;
         adminGoogleBtn.classList.remove("hidden");
         adminSignOutBtn.classList.remove("hidden");
       } else {
-        statusEl.textContent = "Desconectado del servidor (solo lectura)";
+        statusEl.textContent = "Modo enlace directo";
         statusEl.className = "pill warn";
-        helpEl.textContent = `Conecta Google con ${ADMIN_EMAIL} para guardar tus preguntas y ver todas las notas en el servidor.`;
+        helpEl.textContent = `Al guardar cambios aquí, usa "Copiar enlace" para enviarlo con tus preguntas actualizadas (o conecta ${ADMIN_EMAIL} para nube).`;
         adminGoogleBtn.classList.remove("hidden");
         adminSignOutBtn.classList.add("hidden");
       }
@@ -708,7 +834,7 @@
         const code = err && err.code ? err.code : "";
         if (code === "auth/unauthorized-domain") {
           alert(
-            `Para iniciar sesión con Google desde "${window.location.hostname}", agrega este dominio una vez en Firebase Console > Authentication > Settings > Authorized domains.`
+            `El dominio "${window.location.hostname}" aún no está autorizado en Firebase Auth. Puedes agregarlo en Firebase Console o seguir usando "Copiar enlace para alumnos" después de editar tus preguntas.`
           );
         } else if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
           alert("No se pudo iniciar sesión con Google: " + (err.message || code));
@@ -719,8 +845,82 @@
     document.getElementById("studentSignInBtn").onclick = handleGoogleLogin;
     document.getElementById("adminGoogleBtn").onclick = handleGoogleLogin;
     document.getElementById("adminSignOutBtn").onclick = () => signOut(auth);
+    document.getElementById("copyQuizLinkBtn").onclick = copyShareLinkToClipboard;
+    document.getElementById("copyQuestionsLinkBtn").onclick = copyShareLinkToClipboard;
 
-    // Subscribe to shared live quiz questions for ALL users and shared links
+    function applyServerQuestions(loaded, maxUpdated) {
+      serverQuestions = loaded;
+      serverMaxUpdatedMs = maxUpdated || 0;
+      serverQuestionsReady = true;
+      resolveInitialServerLoad(true);
+      if (loaded.length > 0 && (urlSharedQuestions.length === 0 || maxUpdated >= urlVersionMs)) {
+        cacheQuestionsLocally(loaded);
+      }
+      updateRegPill();
+      if (!views.adminDash.classList.contains("hidden")) {
+        renderQuestionsAdmin();
+      }
+    }
+
+    // Fast REST fallback in case WebChannel is delayed on mobile/school networks
+    async function fetchQuestionsViaRest() {
+      try {
+        const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents:runQuery?key=${firebaseConfig.apiKey}`;
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId: "questions" }],
+              where: {
+                fieldFilter: {
+                  field: { fieldPath: "published" },
+                  op: "EQUAL",
+                  value: { booleanValue: true }
+                }
+              }
+            }
+          })
+        });
+        if (!resp.ok) return;
+        const rows = await resp.json();
+        const parsed = [];
+        let maxMs = 0;
+        for (const r of rows) {
+          if (!r.document || !r.document.fields) continue;
+          const f = r.document.fields;
+          const nameParts = r.document.name.split("/");
+          const docId = nameParts[nameParts.length - 1];
+          const opts = f.options && f.options.arrayValue && Array.isArray(f.options.arrayValue.values)
+            ? f.options.arrayValue.values.map((v) => v.stringValue || "")
+            : ["", "", "", ""];
+          const updMs = f.updatedAt && f.updatedAt.timestampValue ? Date.parse(f.updatedAt.timestampValue) : 0;
+          if (updMs > maxMs) maxMs = updMs;
+          parsed.push({
+            id: docId,
+            category: (f.category && f.category.stringValue) || "General",
+            prompt: (f.prompt && f.prompt.stringValue) || "",
+            options: opts.slice(0, 4),
+            correctIndex: f.correctIndex ? Number(f.correctIndex.integerValue || 0) : 0,
+            orderIndex: f.orderIndex ? Number(f.orderIndex.integerValue || 0) : 0
+          });
+        }
+        parsed.sort((a, b) => a.orderIndex - b.orderIndex);
+        if (!serverQuestionsReady || (parsed.length > 0 && serverQuestions.length === 0)) {
+          applyServerQuestions(parsed, maxMs);
+        }
+      } catch (e) {
+        console.warn("REST fallback preguntas:", e);
+      } finally {
+        if (!serverQuestionsReady) {
+          serverQuestionsReady = true;
+          resolveInitialServerLoad(false);
+        }
+      }
+    }
+    fetchQuestionsViaRest();
+
+    // Real-time Firestore listener for shared questions
     const sharedQuestionsQuery = query(
       collection(db, "questions"),
       where("published", "==", true)
@@ -728,9 +928,12 @@
     onSnapshot(
       sharedQuestionsQuery,
       (snapshot) => {
+        let maxMs = 0;
         const loaded = snapshot.docs
           .map((d) => {
             const data = d.data();
+            const updMs = data.updatedAt && data.updatedAt.toMillis ? data.updatedAt.toMillis() : 0;
+            if (updMs > maxMs) maxMs = updMs;
             return {
               id: d.id,
               category: data.category || "General",
@@ -741,19 +944,12 @@
             };
           })
           .sort((a, b) => a.orderIndex - b.orderIndex);
-
-        serverQuestions = loaded;
-        serverQuestionsReady = true;
-        if (loaded.length > 0) {
-          cacheQuestionsLocally(loaded);
-        }
-        updateRegPill();
-        if (!views.adminDash.classList.contains("hidden")) {
-          renderQuestionsAdmin();
-        }
+        applyServerQuestions(loaded, maxMs);
       },
       (err) => {
         console.warn("Error leyendo preguntas del servidor:", err);
+        serverQuestionsReady = true;
+        resolveInitialServerLoad(false);
         updateRegPill();
       }
     );
@@ -810,10 +1006,22 @@
       );
     }
 
-    onAuthStateChanged(auth, (user) => {
+    onAuthStateChanged(auth, async (user) => {
       currentUser = user;
       updateAuthUI();
       subscribeSubmissionsForUser(user);
+
+      // If admin connects on web while local edits exist and server /questions is still empty, push them automatically
+      if (isGlobalAdminUser(user) && serverQuestionsReady && serverQuestions.length === 0) {
+        const local = loadLocalQuestions();
+        if (local && local.length > 0) {
+          try {
+            await replaceServerQuestions(local);
+          } catch (e) {
+            console.warn("No se pudieron subir preguntas locales pendientes:", e);
+          }
+        }
+      }
     });
 
     function renderQuestion() {
@@ -907,7 +1115,7 @@
           document.getElementById("completedCorrect").textContent = `${correctCount} de ${activeQuestionsSnapshot.length} correctas`;
           document.getElementById("completedSyncNote").textContent = currentRemoteSubmissionId
             ? "Tus respuestas y nota quedaron guardadas en el servidor."
-            : "Respuestas registradas localmente en este navegador.";
+            : "Respuestas registradas en este navegador.";
           showView("completed");
         } else {
           currentIndex += 1;
@@ -927,6 +1135,18 @@
         return;
       }
       err.classList.add("hidden");
+
+      if (!serverQuestionsReady) {
+        btn.disabled = true;
+        btn.textContent = "Cargando preguntas...";
+        await Promise.race([
+          initialServerLoadPromise,
+          new Promise((r) => setTimeout(r, 2500))
+        ]);
+        btn.textContent = "Guardar";
+        btn.disabled = false;
+      }
+
       activeQuestionsSnapshot = loadQuestions();
       currentRemoteSubmissionId = null;
 
@@ -1030,7 +1250,10 @@
       showView("adminDash");
     };
 
-    document.getElementById("adminCloseBtn").onclick = () => showView("register");
+    document.getElementById("adminCloseBtn").onclick = () => {
+      updateRegPill();
+      showView("register");
+    };
 
     // Admin Tabs
     const tabGradesBtn = document.getElementById("tabGradesBtn");
@@ -1142,15 +1365,11 @@
       await batch.commit();
     }
 
-    function requireServerAdminOrPrompt() {
-      if (isGlobalAdminUser(currentUser)) return true;
-      alert(`Primero presiona "Conectar Google (Admin)" con ${ADMIN_EMAIL} para guardar los cambios en el servidor y que salgan en todos los enlaces.`);
-      return false;
-    }
-
     function renderQuestionsAdmin() {
       const questions = loadQuestions();
-      const sourceText = serverQuestions.length > 0 ? "en servidor" : "base";
+      const sourceText = isGlobalAdminUser(currentUser) && serverQuestions.length > 0
+        ? "sincronizadas en servidor"
+        : "listas para compartir";
       document.getElementById("questionsCountLabel").textContent = `${questions.length} preguntas activas (${sourceText})`;
       const container = document.getElementById("questionsAdminList");
       container.replaceChildren();
@@ -1182,21 +1401,28 @@
         delBtn.className = "icon-btn danger";
         delBtn.textContent = "Eliminar";
         delBtn.onclick = async () => {
-          if (!requireServerAdminOrPrompt()) return;
           const all = loadQuestions();
           if (all.length <= 1) {
             alert("El quiz debe tener al menos 1 pregunta.");
             return;
           }
-          try {
-            if (serverQuestions.length === 0) {
-              await replaceServerQuestions(all.filter((item) => item.id !== q.id));
-            } else {
-              await deleteDoc(doc(db, "questions", q.id));
+          const remaining = all.filter((item) => item.id !== q.id);
+          cacheQuestionsLocally(remaining);
+          syncUrlStateWithQuestions(remaining);
+
+          if (isGlobalAdminUser(currentUser)) {
+            try {
+              if (serverQuestions.length === 0) {
+                await replaceServerQuestions(remaining);
+              } else {
+                await deleteDoc(doc(db, "questions", q.id));
+              }
+            } catch (err) {
+              console.warn("Error eliminando del servidor:", err);
             }
-          } catch (err) {
-            alert("No se pudo eliminar del servidor: " + (err.message || err));
           }
+          updateRegPill();
+          renderQuestionsAdmin();
         };
 
         actions.append(editBtn, delBtn);
@@ -1251,8 +1477,6 @@
     document.getElementById("qCancelBtn").onclick = () => questionModal.classList.add("hidden");
 
     document.getElementById("qSaveBtn").onclick = async () => {
-      if (!requireServerAdminOrPrompt()) return;
-
       const cat = (document.getElementById("qCategoryInput").value.trim() || "General").slice(0, 60);
       const prompt = document.getElementById("qPromptInput").value.trim();
       const opts = [
@@ -1274,50 +1498,61 @@
       const saveBtn = document.getElementById("qSaveBtn");
       saveBtn.disabled = true;
       try {
-        if (serverQuestions.length === 0) {
-          const baseList = loadQuestions();
-          if (editingQuestionId) {
-            const idx = baseList.findIndex((q) => q.id === editingQuestionId);
-            if (idx >= 0) {
-              baseList[idx] = { ...baseList[idx], category: cat, prompt, options: opts, correctIndex };
-            }
-          } else {
-            baseList.push({
-              id: "new_" + Date.now(),
+        const updatedList = loadQuestions();
+        if (editingQuestionId) {
+          const idx = updatedList.findIndex((q) => q.id === editingQuestionId);
+          if (idx >= 0) {
+            updatedList[idx] = { ...updatedList[idx], category: cat, prompt, options: opts, correctIndex };
+          }
+        } else {
+          updatedList.push({
+            id: "q_" + Date.now(),
+            category: cat,
+            prompt,
+            options: opts,
+            correctIndex,
+            orderIndex: updatedList.length
+          });
+        }
+
+        cacheQuestionsLocally(updatedList);
+        syncUrlStateWithQuestions(updatedList);
+
+        if (isGlobalAdminUser(currentUser)) {
+          if (serverQuestions.length === 0) {
+            await replaceServerQuestions(updatedList);
+          } else if (editingQuestionId && serverQuestions.some((q) => q.id === editingQuestionId)) {
+            const existingItem = serverQuestions.find((q) => q.id === editingQuestionId);
+            await updateDoc(doc(db, "questions", editingQuestionId), {
               category: cat,
               prompt,
               options: opts,
               correctIndex,
-              orderIndex: baseList.length
+              orderIndex: existingItem ? existingItem.orderIndex : 0,
+              published: true,
+              updatedAt: serverTimestamp()
+            });
+          } else if (editingQuestionId) {
+            await replaceServerQuestions(updatedList);
+          } else {
+            await addDoc(collection(db, "questions"), {
+              category: cat,
+              prompt,
+              options: opts,
+              correctIndex,
+              orderIndex: serverQuestions.length,
+              published: true,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
             });
           }
-          await replaceServerQuestions(baseList);
-        } else if (editingQuestionId) {
-          const existingItem = serverQuestions.find((q) => q.id === editingQuestionId);
-          await updateDoc(doc(db, "questions", editingQuestionId), {
-            category: cat,
-            prompt,
-            options: opts,
-            correctIndex,
-            orderIndex: existingItem ? existingItem.orderIndex : 0,
-            published: true,
-            updatedAt: serverTimestamp()
-          });
-        } else {
-          await addDoc(collection(db, "questions"), {
-            category: cat,
-            prompt,
-            options: opts,
-            correctIndex,
-            orderIndex: serverQuestions.length,
-            published: true,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
         }
+
         questionModal.classList.add("hidden");
+        updateRegPill();
+        renderQuestionsAdmin();
       } catch (err) {
-        errEl.textContent = "Error al guardar en el servidor: " + (err.message || err);
+        errEl.textContent = "Error al guardar: " + (err.message || err);
         errEl.classList.remove("hidden");
       } finally {
         saveBtn.disabled = false;
@@ -1330,47 +1565,59 @@
     document.getElementById("resetCancelBtn").onclick = () => resetModal.classList.add("hidden");
 
     async function clearServerSubmissions() {
-      const snap = await getDocs(collection(db, "submissions"));
-      const docs = snap.docs;
-      for (let i = 0; i < docs.length; i += 400) {
-        const batch = writeBatch(db);
-        docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
-        await batch.commit();
+      if (isGlobalAdminUser(currentUser)) {
+        const snap = await getDocs(collection(db, "submissions"));
+        const docs = snap.docs;
+        for (let i = 0; i < docs.length; i += 400) {
+          const batch = writeBatch(db);
+          docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+          await batch.commit();
+        }
       }
       localStorage.removeItem(STORAGE_SUBMISSIONS);
     }
 
     document.getElementById("resetGradesOnlyBtn").onclick = async () => {
-      if (!requireServerAdminOrPrompt()) return;
       try {
         await clearServerSubmissions();
         resetModal.classList.add("hidden");
         renderAdminDashboard();
       } catch (err) {
-        alert("Error al borrar calificaciones del servidor: " + (err.message || err));
+        alert("Error al borrar calificaciones: " + (err.message || err));
       }
     };
 
     document.getElementById("resetQuestionsOnlyBtn").onclick = async () => {
-      if (!requireServerAdminOrPrompt()) return;
       try {
-        await replaceServerQuestions(cloneDefaults());
+        const defaults = cloneDefaults();
         localStorage.removeItem(STORAGE_QUESTIONS);
+        syncUrlStateWithQuestions(defaults);
+        if (isGlobalAdminUser(currentUser)) {
+          await replaceServerQuestions(defaults);
+        }
         resetModal.classList.add("hidden");
+        updateRegPill();
+        renderQuestionsAdmin();
       } catch (err) {
-        alert("Error al restablecer preguntas en el servidor: " + (err.message || err));
+        alert("Error al restablecer preguntas: " + (err.message || err));
       }
     };
 
     document.getElementById("resetAllBtn").onclick = async () => {
-      if (!requireServerAdminOrPrompt()) return;
       try {
+        const defaults = cloneDefaults();
         await clearServerSubmissions();
-        await replaceServerQuestions(cloneDefaults());
         localStorage.removeItem(STORAGE_QUESTIONS);
+        syncUrlStateWithQuestions(defaults);
+        if (isGlobalAdminUser(currentUser)) {
+          await replaceServerQuestions(defaults);
+        }
         resetModal.classList.add("hidden");
+        updateRegPill();
+        renderAdminDashboard();
+        renderQuestionsAdmin();
       } catch (err) {
-        alert("Error al restablecer todo en el servidor: " + (err.message || err));
+        alert("Error al restablecer todo: " + (err.message || err));
       }
     };
 
