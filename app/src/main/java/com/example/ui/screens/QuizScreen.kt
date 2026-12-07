@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.model.QuizQuestion
+import com.example.ui.components.QuizWatermarkBackground
 import com.example.ui.theme.LocalQuizColors
 import java.util.Locale
 
@@ -116,6 +117,8 @@ fun QuizActiveScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
+            QuizWatermarkBackground()
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -195,9 +198,9 @@ fun QuizActiveScreen(
                         Card(
                             shape = RoundedCornerShape(24.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
+                                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
                             ),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -241,7 +244,7 @@ fun QuizActiveScreen(
                                 targetValue = when {
                                     isSelected && isCorrect -> quizColors.correctContainer
                                     isSelected && !isCorrect -> quizColors.wrongContainer
-                                    else -> MaterialTheme.colorScheme.surface
+                                    else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
                                 },
                                 animationSpec = tween(180),
                                 label = "option_bg_$optionIndex"
@@ -358,6 +361,8 @@ fun QuizCompletedScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.Center
         ) {
+            QuizWatermarkBackground()
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -398,9 +403,9 @@ fun QuizCompletedScreen(
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                     ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(

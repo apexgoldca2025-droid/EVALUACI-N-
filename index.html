@@ -31,6 +31,28 @@
       min-height: 100vh;
       display: flex;
       flex-direction: column;
+      position: relative;
+    }
+
+    .quiz-watermark {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+
+    .quiz-watermark::before {
+      content: "";
+      width: min(86vw, 520px);
+      aspect-ratio: 1536 / 1896;
+      background: url("public/assets/aistudio/emblem_cafma.png") center / contain no-repeat;
+      opacity: 0.20;
+      -webkit-mask-image: radial-gradient(ellipse 52% 52% at 50% 50%, #000 66%, rgba(0,0,0,0.45) 90%, transparent 100%);
+      mask-image: radial-gradient(ellipse 52% 52% at 50% 50%, #000 66%, rgba(0,0,0,0.45) 90%, transparent 100%);
     }
 
     header {
@@ -41,6 +63,8 @@
       width: 100%;
       margin: 0 auto;
       padding: 16px 20px;
+      position: relative;
+      z-index: 1;
     }
 
     .brand {
@@ -74,10 +98,13 @@
       max-width: 640px;
       margin: 0 auto;
       padding: 8px 20px 40px;
+      position: relative;
+      z-index: 1;
     }
 
     .card {
-      background: var(--surface);
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(2px);
       border-radius: 22px;
       padding: 24px;
       box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
@@ -165,7 +192,7 @@
       padding: 15px 16px;
       border-radius: 16px;
       border: 1.5px solid var(--border);
-      background: var(--surface);
+      background: rgba(255, 255, 255, 0.86);
       font-size: 1rem;
       font-weight: 500;
       font-family: inherit;
@@ -287,6 +314,7 @@
   </style>
 </head>
 <body>
+  <div class="quiz-watermark" aria-hidden="true"></div>
   <header>
     <div class="brand">Evaluación</div>
     <button id="adminToggleBtn" class="icon-btn" type="button">Panel Administrador</button>

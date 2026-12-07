@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.components.QuizWatermarkBackground
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,6 +105,8 @@ fun RegistrationScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
+            QuizWatermarkBackground()
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -154,9 +157,9 @@ fun RegistrationScreen(
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                     ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
