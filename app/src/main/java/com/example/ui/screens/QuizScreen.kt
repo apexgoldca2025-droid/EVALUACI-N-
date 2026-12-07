@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -70,17 +71,49 @@ fun QuizActiveScreen(
     questionIndex: Int,
     totalQuestions: Int,
     selectedOptionIndex: Int?,
+    activeTimerSeconds: Int = 0,
+    remainingSeconds: Int = 0,
+    showTimeUpNotice: Boolean = false,
     onSelectOption: (Int) -> Unit,
+    onAcknowledgeTimeUp: () -> Unit = {},
     onExitToRegistration: () -> Unit
 ) {
     var showExitDialog by remember { mutableStateOf(false) }
     val quizColors = LocalQuizColors.current
 
     BackHandler {
-        showExitDialog = true
+        if (!showTimeUpNotice) {
+            showExitDialog = true
+        }
     }
 
-    if (showExitDialog) {
+    if (showTimeUpNotice) {
+        AlertDialog(
+            onDismissRequest = {},
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Timer,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = { Text("¡Se acabó el tiempo!") },
+            text = {
+                Text("Se acabó el tiempo del examen. El quiz se cerró y tus datos, respuestas y nota quedaron guardados.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = onAcknowledgeTimeUp,
+                    modifier = Modifier.testTag("time_up_confirm_button")
+                ) {
+                    Text("Ver nota")
+                }
+            }
+        )
+    }
+
+    if (showExitDialog && !showTimeUpNotice) {
         AlertDialog(
             onDismissRequest = { showExitDialog = false },
             title = { Text("¿Salir del quiz?") },
@@ -160,6 +193,40 @@ fun QuizActiveScreen(
                     }
 
                     Spacer(modifier = Modifier.size(8.dp))
+
+                    if (activeTimerSeconds > 0) {
+                        val isLowTime = remainingSeconds <= 30
+                        val mins = remainingSeconds / 60
+                        val secs = remainingSeconds % 60
+                        Surface(
+                            color = if (isLowTime) MaterialTheme.colorScheme.errorContainer
+                            else MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("quiz_timer_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Timer,
+                                    contentDescription = "Tiempo restante",
+                                    tint = if (isLowTime) MaterialTheme.colorScheme.onErrorContainer
+                                    else MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "%02d:%02d", mins, secs),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isLowTime) MaterialTheme.colorScheme.onErrorContainer
+                                    else MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.size(6.dp))
+                    }
 
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -280,7 +347,7 @@ fun QuizActiveScreen(
 
                             Surface(
                                 onClick = { onSelectOption(optionIndex) },
-                                enabled = selectedOptionIndex == null,
+                                enabled = selectedOptionIndex == null && !showTimeUpNotice,
                                 shape = RoundedCornerShape(18.dp),
                                 color = containerColor,
                                 border = BorderStroke(
@@ -346,6 +413,7 @@ fun QuizCompletedScreen(
     correctCount: Int,
     totalQuestions: Int,
     gradeScore: Double,
+    endedByTimeout: Boolean = false,
     onFinishForNextStudent: () -> Unit
 ) {
     val quizColors = LocalQuizColors.current
@@ -376,19 +444,19 @@ fun QuizCompletedScreen(
                     modifier = Modifier
                         .size(88.dp)
                         .clip(CircleShape)
-                        .background(quizColors.goldContainer),
+                        .background(if (endedByTimeout) MaterialTheme.colorScheme.errorContainer else quizColors.goldContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.EmojiEvents,
-                        contentDescription = "Quiz completado",
-                        tint = quizColors.gold,
+                        imageVector = if (endedByTimeout) Icons.Filled.Timer else Icons.Filled.EmojiEvents,
+                        contentDescription = if (endedByTimeout) "Se acabó el tiempo" else "Quiz completado",
+                        tint = if (endedByTimeout) MaterialTheme.colorScheme.error else quizColors.gold,
                         modifier = Modifier.size(48.dp)
                     )
                 }
 
                 Text(
-                    text = "¡Quiz Completado!",
+                    text = if (endedByTimeout) "¡Se acabó el tiempo!" else "¡Quiz Completado!",
                     style = MaterialTheme.typography.displaySmall,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onBackground

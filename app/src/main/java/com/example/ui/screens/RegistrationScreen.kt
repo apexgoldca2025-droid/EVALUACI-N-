@@ -58,6 +58,7 @@ fun RegistrationScreen(
     studentInput: String,
     errorMessage: String?,
     questionCount: Int,
+    timerSeconds: Int = 0,
     isStarting: Boolean,
     onInputChanged: (String) -> Unit,
     onSaveAndStart: () -> Unit,
@@ -145,8 +146,13 @@ fun RegistrationScreen(
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
+                            val timerLabel = if (timerSeconds > 0) {
+                                val mins = timerSeconds / 60
+                                val secs = timerSeconds % 60
+                                String.format(java.util.Locale.US, " · %02d:%02d", mins, secs)
+                            } else ""
                             Text(
-                                text = "$questionCount preguntas · 4 opciones",
+                                text = "$questionCount preguntas · 4 opciones$timerLabel",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimary
                             )

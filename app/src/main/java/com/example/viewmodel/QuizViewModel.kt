@@ -9,9 +9,11 @@ import com.example.model.AdminConfig
 import com.example.model.AnswerRecord
 import com.example.model.DefaultQuestions
 import com.example.model.QuizQuestion
+import com.example.model.QuizSettings
 import com.example.model.QuizSubmission
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -51,6 +53,10 @@ data class QuizUiState(
     val selectedOptionIndex: Int? = null,
     val isTransitioning: Boolean = false,
     val recordedAnswers: List<AnswerRecord> = emptyList(),
+    val activeTimerSeconds: Int = 0,
+    val remainingSeconds: Int = 0,
+    val showTimeUpNotice: Boolean = false,
+    val endedByTimeout: Boolean = false,
     val selectedSubmissionId: String? = null,
     val isAdminUnlocked: Boolean = false,
     val pinError: String? = null,
@@ -87,8 +93,22 @@ class QuizViewModel(
         }
     }
 
+    private var timerJob: Job? = null
     private val _uiState = MutableStateFlow(QuizUiState())
     val uiState: StateFlow<QuizUiState> = _uiState.asStateFlow()
+
+    val quizSettingsState: StateFlow<QuizSettings> =
+        repository.observeQuizSettings()
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing quiz settings", error)
+                emit(QuizSettings())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = QuizSettings()
+            )
 
     val submissionsState: StateFlow<UiState<List<QuizSubmission>>> =
         repository.observeSubmissions(currentUserId, isGlobalAdmin)
@@ -172,6 +192,9 @@ class QuizViewModel(
             return
         }
 
+        val configuredTimer = quizSettingsState.value.timerSeconds.coerceIn(0, 14400)
+        timerJob?.cancel()
+
         _uiState.update { it.copy(isStartingQuiz = true, registrationError = null) }
         viewModelScope.launch {
             val result = repository.createSubmission(trimmed, questions.size)
@@ -186,8 +209,15 @@ class QuizViewModel(
                         currentQuestionIndex = 0,
                         selectedOptionIndex = null,
                         isTransitioning = false,
-                        recordedAnswers = emptyList()
+                        recordedAnswers = emptyList(),
+                        activeTimerSeconds = configuredTimer,
+                        remainingSeconds = configuredTimer,
+                        showTimeUpNotice = false,
+                        endedByTimeout = false
                     )
+                }
+                if (configuredTimer > 0) {
+                    startCountdownTimer()
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -200,9 +230,64 @@ class QuizViewModel(
         }
     }
 
+    private fun startCountdownTimer() {
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
+            while (true) {
+                delay(1000L)
+                val state = _uiState.value
+                if (state.route != AppRoute.QuizActive || state.showTimeUpNotice || state.endedByTimeout) {
+                    break
+                }
+                val nextRemaining = (state.remainingSeconds - 1).coerceAtLeast(0)
+                _uiState.update { it.copy(remainingSeconds = nextRemaining) }
+                if (nextRemaining <= 0) {
+                    onTimerExpired()
+                    break
+                }
+            }
+        }
+    }
+
+    private fun onTimerExpired() {
+        val state = _uiState.value
+        if (state.route != AppRoute.QuizActive || state.showTimeUpNotice) return
+        val submissionId = state.activeSubmissionId
+        _uiState.update {
+            it.copy(
+                isTransitioning = true,
+                showTimeUpNotice = true,
+                endedByTimeout = true
+            )
+        }
+        if (submissionId != null) {
+            viewModelScope.launch {
+                repository.recordAnswer(
+                    submissionId = submissionId,
+                    answers = state.recordedAnswers,
+                    totalQuestions = state.activeQuizQuestions.size,
+                    isFinal = true
+                )
+            }
+        }
+    }
+
+    fun acknowledgeTimeUpAndFinish() {
+        timerJob?.cancel()
+        _uiState.update {
+            it.copy(
+                route = AppRoute.QuizCompleted,
+                showTimeUpNotice = false,
+                selectedOptionIndex = null,
+                isTransitioning = false,
+                endedByTimeout = true
+            )
+        }
+    }
+
     fun selectOption(optionIndex: Int) {
         val state = _uiState.value
-        if (state.isTransitioning || state.selectedOptionIndex != null) return
+        if (state.isTransitioning || state.selectedOptionIndex != null || state.showTimeUpNotice || state.endedByTimeout) return
         val question = state.currentQuestion ?: return
         val submissionId = state.activeSubmissionId ?: return
         if (optionIndex !in question.options.indices) return
@@ -220,6 +305,9 @@ class QuizViewModel(
 
         val updatedAnswers = state.recordedAnswers + record
         val isFinal = state.currentQuestionIndex >= state.activeQuizQuestions.lastIndex
+        if (isFinal) {
+            timerJob?.cancel()
+        }
 
         _uiState.update {
             it.copy(
@@ -240,7 +328,9 @@ class QuizViewModel(
             // Brief feedback pause so student clearly sees green/red before next question loads automatically
             delay(850L)
             _uiState.update { latest ->
-                if (isFinal) {
+                if (latest.showTimeUpNotice || latest.endedByTimeout) {
+                    latest
+                } else if (isFinal) {
                     latest.copy(
                         route = AppRoute.QuizCompleted,
                         selectedOptionIndex = null,
@@ -258,6 +348,7 @@ class QuizViewModel(
     }
 
     fun startNewStudentSession() {
+        timerJob?.cancel()
         _uiState.update {
             it.copy(
                 route = AppRoute.Registration,
@@ -268,12 +359,17 @@ class QuizViewModel(
                 currentQuestionIndex = 0,
                 selectedOptionIndex = null,
                 isTransitioning = false,
-                recordedAnswers = emptyList()
+                recordedAnswers = emptyList(),
+                activeTimerSeconds = 0,
+                remainingSeconds = 0,
+                showTimeUpNotice = false,
+                endedByTimeout = false
             )
         }
     }
 
     fun openAdminGate() {
+        timerJob?.cancel()
         _uiState.update {
             it.copy(
                 route = if (it.isAdminUnlocked) AppRoute.AdminDashboard else AppRoute.AdminPinGate,
@@ -568,6 +664,34 @@ class QuizViewModel(
         }
     }
 
+    fun saveTimerSeconds(seconds: Int) {
+        if (!isGlobalAdmin) {
+            _uiState.update {
+                it.copy(adminFeedbackMessage = "Solo la cuenta docente principal puede modificar el temporizador del servidor.")
+            }
+            return
+        }
+        val clamped = seconds.coerceIn(0, 14400)
+        viewModelScope.launch {
+            repository.saveTimerSeconds(clamped)
+                .onSuccess {
+                    val msg = if (clamped == 0) {
+                        "Temporizador desactivado (sin límite de tiempo)."
+                    } else {
+                        val mins = clamped / 60
+                        val secs = clamped % 60
+                        String.format("Temporizador guardado: %02d:%02d para todos los alumnos.", mins, secs)
+                    }
+                    _uiState.update { it.copy(adminFeedbackMessage = msg) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(adminFeedbackMessage = err.localizedMessage ?: "Error al guardar el temporizador.")
+                    }
+                }
+        }
+    }
+
     fun resetAllData() {
         val submissions = (submissionsState.value as? UiState.Success)?.data.orEmpty()
         viewModelScope.launch {
@@ -577,7 +701,12 @@ class QuizViewModel(
             } else {
                 Result.success(Unit)
             }
-            if (delRes.isSuccess && qRes.isSuccess) {
+            val tRes = if (isGlobalAdmin) {
+                repository.saveTimerSeconds(0)
+            } else {
+                Result.success(Unit)
+            }
+            if (delRes.isSuccess && qRes.isSuccess && tRes.isSuccess) {
                 _uiState.update {
                     it.copy(adminFeedbackMessage = "Todos los datos fueron restablecidos.")
                 }

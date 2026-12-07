@@ -196,12 +196,33 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "QuizSettings": {
+      "title": "QuizSettings",
+      "description": "Shared exam configuration such as countdown timer duration in seconds (0 disables the timer).",
+      "type": "object",
+      "properties": {
+        "timerSeconds": {
+          "type": "integer",
+          "description": "Exam countdown limit in seconds (0 = sin límite, 1..14400)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["timerSeconds", "updatedAt"]
     }
   },
   "firestore": {
     "/questions/{questionId}": {
       "schema": { "$ref": "#/entities/QuizQuestion" },
       "description": "Shared published quiz questions managed by the administrator and synced across all student links and devices."
+    },
+    "/quiz_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/QuizSettings" },
+      "description": "Shared exam timer and general settings readable by students and writable only by the verified admin."
     },
     "/submissions/{submissionId}": {
       "schema": { "$ref": "#/entities/QuizSubmission" },

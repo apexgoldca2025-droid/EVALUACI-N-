@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -87,6 +88,7 @@ private enum class SubmissionFilter(val label: String) {
 fun AdminDashboardScreen(
     submissionsState: UiState<List<QuizSubmission>>,
     customQuestionsState: UiState<List<QuizQuestion>>,
+    timerSeconds: Int,
     isGlobalAdmin: Boolean,
     feedbackMessage: String?,
     onClearFeedback: () -> Unit,
@@ -97,6 +99,7 @@ fun AdminDashboardScreen(
     onResetAllData: () -> Unit,
     onSaveQuestion: (String?, String, List<String>, Int, String) -> Unit,
     onDeleteQuestion: (String) -> Unit,
+    onSaveTimerSeconds: (Int) -> Unit,
     onChangePin: (String) -> Unit,
     onExitAdmin: () -> Unit,
     onSignOutGoogle: () -> Unit
@@ -293,6 +296,8 @@ fun AdminDashboardScreen(
                 } else {
                     QuestionsTab(
                         customQuestionsState = customQuestionsState,
+                        timerSeconds = timerSeconds,
+                        onSaveTimerSeconds = onSaveTimerSeconds,
                         onResetQuestions = onResetQuestions,
                         onEditQuestion = { editingQuestion = it },
                         onDeleteQuestion = onDeleteQuestion
@@ -599,6 +604,8 @@ private fun SummaryStatCard(
 @Composable
 private fun QuestionsTab(
     customQuestionsState: UiState<List<QuizQuestion>>,
+    timerSeconds: Int,
+    onSaveTimerSeconds: (Int) -> Unit,
     onResetQuestions: () -> Unit,
     onEditQuestion: (QuizQuestion) -> Unit,
     onDeleteQuestion: (String) -> Unit
@@ -613,6 +620,13 @@ private fun QuestionsTab(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            TimerConfigCard(
+                timerSeconds = timerSeconds,
+                onSaveTimerSeconds = onSaveTimerSeconds
+            )
+        }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -873,4 +887,125 @@ private fun QuestionEditorDialog(
             TextButton(onClick = onDismiss) { Text("Cancelar") }
         }
     )
+}
+
+@Composable
+private fun TimerConfigCard(
+    timerSeconds: Int,
+    onSaveTimerSeconds: (Int) -> Unit
+) {
+    var minutesText by remember(timerSeconds) {
+        mutableStateOf((timerSeconds / 60).toString())
+    }
+    var secondsText by remember(timerSeconds) {
+        mutableStateOf((timerSeconds % 60).toString())
+    }
+
+    val statusText = if (timerSeconds > 0) {
+        String.format(Locale.US, "Activo: %02d:%02d", timerSeconds / 60, timerSeconds % 60)
+    } else {
+        "Sin límite"
+    }
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Timer,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Temporizador del examen",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Surface(
+                    color = if (timerSeconds > 0) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (timerSeconds > 0) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    0 to "Sin límite",
+                    60 to "1 min",
+                    180 to "3 min",
+                    300 to "5 min"
+                ).forEach { (presetSec, label) ->
+                    FilterChip(
+                        selected = timerSeconds == presetSec,
+                        onClick = { onSaveTimerSeconds(presetSec) },
+                        label = { Text(label) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = minutesText,
+                    onValueChange = { v -> minutesText = v.filter { it.isDigit() }.take(3) },
+                    label = { Text("Minutos") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("timer_minutes_input")
+                )
+                OutlinedTextField(
+                    value = secondsText,
+                    onValueChange = { v -> secondsText = v.filter { it.isDigit() }.take(2) },
+                    label = { Text("Segundos") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("timer_seconds_input")
+                )
+                Button(
+                    onClick = {
+                        val m = (minutesText.toIntOrNull() ?: 0).coerceIn(0, 240)
+                        val s = (secondsText.toIntOrNull() ?: 0).coerceIn(0, 59)
+                        onSaveTimerSeconds((m * 60 + s).coerceIn(0, 14400))
+                    },
+                    modifier = Modifier.testTag("save_timer_button")
+                ) {
+                    Text("Guardar")
+                }
+            }
+        }
+    }
 }

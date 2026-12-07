@@ -5,6 +5,7 @@ import com.example.R
 import com.example.model.AdminConfig
 import com.example.model.AnswerRecord
 import com.example.model.QuizQuestion
+import com.example.model.QuizSettings
 import com.example.model.QuizSubmission
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
@@ -38,6 +39,7 @@ class QuizRepository(
     companion object {
         const val ADMIN_EMAIL = "belandrialfredo@gmail.com"
         private const val ADMIN_CONFIG_DOC = "admin_config"
+        private const val QUIZ_SETTINGS_DOC = "default"
     }
 
     private fun requireUserId(): String {
@@ -161,6 +163,66 @@ class QuizRepository(
                     throw error
                 }
         )
+    }
+
+    fun observeQuizSettings(): Flow<QuizSettings> = flow {
+        val path = "quiz_settings/$QUIZ_SETTINGS_DOC"
+        emitAll(
+            db.collection("quiz_settings").document(QUIZ_SETTINGS_DOC)
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            QuizSettings::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ) ?: QuizSettings()
+                    } else {
+                        QuizSettings()
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveTimerSeconds(timerSeconds: Int): Result<Unit> {
+        val docPath = "quiz_settings/$QUIZ_SETTINGS_DOC"
+        return try {
+            requireUserId()
+            val clamped = timerSeconds.coerceIn(0, 14400)
+            val docRef = db.collection("quiz_settings").document(QUIZ_SETTINGS_DOC)
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                docRef.update(
+                    mapOf(
+                        "timerSeconds" to clamped,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "timerSeconds" to clamped,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
     }
 
     fun observeAdminConfig(userId: String): Flow<AdminConfig?> = flow {

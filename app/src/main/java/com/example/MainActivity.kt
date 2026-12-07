@@ -88,6 +88,7 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
     val submissionsState by viewModel.submissionsState.collectAsStateWithLifecycle()
     val customQuestionsState by viewModel.customQuestionsState.collectAsStateWithLifecycle()
     val adminConfigState by viewModel.adminConfigState.collectAsStateWithLifecycle()
+    val quizSettings by viewModel.quizSettingsState.collectAsStateWithLifecycle()
 
     val activeQuestionList = remember(customQuestionsState) {
         val custom = (customQuestionsState as? UiState.Success)?.data
@@ -100,6 +101,7 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
                 studentInput = uiState.studentInput,
                 errorMessage = uiState.registrationError,
                 questionCount = activeQuestionList.size,
+                timerSeconds = quizSettings.timerSeconds,
                 isStarting = uiState.isStartingQuiz,
                 onInputChanged = viewModel::onStudentInputChanged,
                 onSaveAndStart = viewModel::startQuiz,
@@ -116,7 +118,11 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
                     questionIndex = uiState.currentQuestionIndex,
                     totalQuestions = uiState.activeQuizQuestions.size,
                     selectedOptionIndex = uiState.selectedOptionIndex,
+                    activeTimerSeconds = uiState.activeTimerSeconds,
+                    remainingSeconds = uiState.remainingSeconds,
+                    showTimeUpNotice = uiState.showTimeUpNotice,
                     onSelectOption = viewModel::selectOption,
+                    onAcknowledgeTimeUp = viewModel::acknowledgeTimeUpAndFinish,
                     onExitToRegistration = viewModel::startNewStudentSession
                 )
             } else {
@@ -125,6 +131,7 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
                     correctCount = uiState.liveCorrectCount,
                     totalQuestions = uiState.activeQuizQuestions.size,
                     gradeScore = uiState.liveGradeScore,
+                    endedByTimeout = uiState.endedByTimeout,
                     onFinishForNextStudent = viewModel::startNewStudentSession
                 )
             }
@@ -136,6 +143,7 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
                 correctCount = uiState.liveCorrectCount,
                 totalQuestions = uiState.activeQuizQuestions.size,
                 gradeScore = uiState.liveGradeScore,
+                endedByTimeout = uiState.endedByTimeout,
                 onFinishForNextStudent = viewModel::startNewStudentSession
             )
         }
@@ -155,6 +163,7 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
             AdminDashboardScreen(
                 submissionsState = submissionsState,
                 customQuestionsState = customQuestionsState,
+                timerSeconds = quizSettings.timerSeconds,
                 isGlobalAdmin = viewModel.isGlobalAdmin,
                 feedbackMessage = uiState.adminFeedbackMessage,
                 onClearFeedback = viewModel::clearAdminMessage,
@@ -165,6 +174,7 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
                 onResetAllData = viewModel::resetAllData,
                 onSaveQuestion = viewModel::saveCustomQuestion,
                 onDeleteQuestion = viewModel::deleteCustomQuestion,
+                onSaveTimerSeconds = viewModel::saveTimerSeconds,
                 onChangePin = viewModel::updateAdminPinFromDashboard,
                 onExitAdmin = viewModel::exitAdminPanel,
                 onSignOutGoogle = {

@@ -178,6 +178,10 @@
       background: #fef3c7;
       color: #92400e;
     }
+    .pill.danger {
+      background: var(--red-bg);
+      color: var(--red);
+    }
     .mono {
       font-family: "JetBrains Mono", monospace;
       font-weight: 700;
@@ -379,7 +383,10 @@
     <section id="viewQuiz" class="card hidden">
       <div class="progress-wrap">
         <span id="studentBadge" class="pill"></span>
-        <span id="questionCounter" class="mono">1 / 4</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span id="quizTimerBadge" class="pill hidden mono">00:00</span>
+          <span id="questionCounter" class="mono">1 / 4</span>
+        </div>
       </div>
       <div class="progress-bar"><div id="progressFill" class="progress-fill" style="width:0%"></div></div>
       <span id="questionCategory" class="pill"></span>
@@ -389,7 +396,7 @@
 
     <!-- Completed View -->
     <section id="viewCompleted" class="card hidden" style="text-align:center;">
-      <h2>¡Evaluación Completada!</h2>
+      <h2 id="completedHeading">¡Evaluación Completada!</h2>
       <p id="completedStudent" style="font-weight:700; color:var(--primary);"></p>
       <div style="margin:18px 0; padding:18px; border-radius:16px; background:#f8fafc;">
         <div style="font-size:0.85rem; color:var(--muted);">CALIFICACIÓN</div>
@@ -431,6 +438,13 @@
           </div>
         </div>
         <p id="adminServerHelp" style="margin:0; font-size:0.84rem; color:var(--muted);"></p>
+        <div id="domainAuthNotice" class="hidden" style="margin-top:4px; padding:10px 12px; border-radius:12px; background:#fef3c7; border:1px solid #f59e0b; color:#78350f; font-size:0.83rem;">
+          <div id="domainAuthText" style="margin-bottom:8px;"></div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="copyHostDomainBtn" class="icon-btn" type="button" style="font-size:0.8rem; padding:6px 10px;">Copiar dominio</button>
+            <a id="openFirebaseAuthLink" class="icon-btn" href="https://console.firebase.google.com/project/gen-lang-client-0918239912/authentication/settings" target="_blank" rel="noopener noreferrer" style="text-decoration:none; font-size:0.8rem; padding:6px 10px;">Abrir Firebase Auth</a>
+          </div>
+        </div>
         <p id="copyLinkFeedback" class="hidden" style="margin:0; font-size:0.84rem; font-weight:600; color:var(--green);"></p>
       </div>
 
@@ -440,11 +454,31 @@
       </div>
 
       <div id="panelGrades">
+        <div id="adminStatsRow" style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px;"></div>
         <div id="submissionsList"></div>
         <div id="submissionDetail" class="hidden" style="margin-top:16px;"></div>
       </div>
 
       <div id="panelQuestions" class="hidden">
+        <div class="q-card" style="background:#f8fafc; margin-bottom:14px;">
+          <div class="progress-wrap" style="margin-bottom:8px;">
+            <strong>Temporizador del examen</strong>
+            <span id="timerStatusPill" class="pill">Sin límite</span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+            <button class="icon-btn timer-preset-btn" data-sec="0" type="button" style="font-size:0.8rem; padding:6px 10px;">Sin límite</button>
+            <button class="icon-btn timer-preset-btn" data-sec="60" type="button" style="font-size:0.8rem; padding:6px 10px;">1 min</button>
+            <button class="icon-btn timer-preset-btn" data-sec="180" type="button" style="font-size:0.8rem; padding:6px 10px;">3 min</button>
+            <button class="icon-btn timer-preset-btn" data-sec="300" type="button" style="font-size:0.8rem; padding:6px 10px;">5 min</button>
+            <button class="icon-btn timer-preset-btn" data-sec="600" type="button" style="font-size:0.8rem; padding:6px 10px;">10 min</button>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input id="timerMinutesInput" class="input-field" type="number" min="0" max="240" value="0" placeholder="Minutos" style="flex:1; min-width:90px; margin-bottom:0;" aria-label="Minutos del temporizador" />
+            <input id="timerSecondsInput" class="input-field" type="number" min="0" max="59" value="0" placeholder="Segundos" style="flex:1; min-width:90px; margin-bottom:0;" aria-label="Segundos del temporizador" />
+            <button id="saveTimerBtn" class="btn-primary" type="button" style="width:auto; padding:12px 16px;">Guardar tiempo</button>
+          </div>
+        </div>
+
         <div class="progress-wrap" style="margin-bottom:14px;">
           <span id="questionsCountLabel" style="font-weight:600; color:var(--muted);"></span>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -456,6 +490,15 @@
       </div>
     </section>
   </main>
+
+  <!-- Time's Up Modal -->
+  <div id="timeUpModal" class="modal-backdrop hidden">
+    <div class="modal-box" style="text-align:center;">
+      <h3 style="color:var(--red); font-size:1.35rem; margin-bottom:8px;">¡Se acabó el tiempo!</h3>
+      <p style="color:var(--muted); margin-top:0;">Se acabó el tiempo del examen. El quiz se cerró y tus datos, respuestas y nota quedaron guardados en el servidor.</p>
+      <button id="timeUpConfirmBtn" class="btn-primary" type="button">Ver calificación</button>
+    </div>
+  </div>
 
   <!-- Question Editor Modal -->
   <div id="questionModal" class="modal-backdrop hidden">
@@ -508,6 +551,8 @@
       getAuth,
       GoogleAuthProvider,
       signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult,
       signOut,
       onAuthStateChanged
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
@@ -576,6 +621,7 @@
 
     const STORAGE_SUBMISSIONS = "quizaula_submissions_v1";
     const STORAGE_QUESTIONS = "quizaula_questions_v1";
+    const STORAGE_TIMER = "quizaula_timer_v1";
     const STORAGE_PIN = "quizaula_admin_pin_v1";
 
     const fbApp = initializeApp(firebaseConfig);
@@ -588,6 +634,10 @@
     let serverQuestions = [];
     let serverMaxUpdatedMs = 0;
     let serverQuestionsReady = false;
+    let serverTimerSeconds = 0;
+    let serverTimerUpdatedMs = 0;
+    let serverTimerReady = false;
+    let hasServerTimerDoc = false;
     let appServerSubmissions = [];
     let linkServerSubmissions = [];
     let serverSubmissions = [];
@@ -597,10 +647,15 @@
     const initialServerLoadPromise = new Promise((res) => {
       resolveInitialServerLoad = res;
     });
+    let resolveInitialTimerLoad;
+    const initialTimerLoadPromise = new Promise((res) => {
+      resolveInitialTimerLoad = res;
+    });
 
-    function encodeQuizParam(questionsList) {
+    function encodeQuizParam(questionsList, timerSec = loadTimerSeconds()) {
       const payload = {
         v: Date.now(),
+        t: Number(timerSec || 0),
         q: questionsList.map((item) => [
           item.category || "General",
           item.prompt || "",
@@ -641,7 +696,8 @@
           }))
           .filter((x) => x.prompt.length >= 3 && x.options.length === 4);
         if (list.length === 0) return null;
-        return { versionMs: Number(parsed.v || 0), questions: list };
+        const timerSec = Math.max(0, Math.min(14400, Number(parsed.t || 0)));
+        return { versionMs: Number(parsed.v || 0), timerSeconds: timerSec, questions: list };
       } catch {
         return null;
       }
@@ -650,6 +706,7 @@
     const urlParams = new URLSearchParams(window.location.search);
     const decodedFromUrl = decodeQuizParam(urlParams.get("quiz"));
     let urlSharedQuestions = decodedFromUrl ? decodedFromUrl.questions : [];
+    let urlTimerSeconds = decodedFromUrl ? decodedFromUrl.timerSeconds : 0;
     let urlVersionMs = decodedFromUrl ? decodedFromUrl.versionMs : 0;
 
     let currentSubmission = null;
@@ -659,6 +716,9 @@
     let currentIndex = 0;
     let activeQuestionsSnapshot = [];
     let locked = false;
+    let quizEndedByTimeout = false;
+    let quizTimerInterval = null;
+    let quizRemainingSeconds = 0;
     let editingQuestionId = null;
 
     function generateLinkSubmissionId() {
@@ -835,10 +895,17 @@
       } catch {}
     }
 
+    function showAdminFeedback(msg, isWarning = false) {
+      const feedback = document.getElementById("copyLinkFeedback");
+      feedback.textContent = msg;
+      feedback.style.color = isWarning ? "#b45309" : "var(--green)";
+      feedback.classList.remove("hidden");
+      setTimeout(() => feedback.classList.add("hidden"), 6000);
+    }
+
     async function copyShareLinkToClipboard() {
       const questionsList = loadQuestions();
       const shareUrl = buildShareUrl(questionsList);
-      const feedback = document.getElementById("copyLinkFeedback");
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           await navigator.clipboard.writeText(shareUrl);
@@ -852,12 +919,17 @@
           document.execCommand("copy");
           ta.remove();
         }
-        feedback.textContent = "Enlace copiado. Compártelo y tus alumnos verán estas preguntas automáticamente.";
-        feedback.classList.remove("hidden");
-        setTimeout(() => feedback.classList.add("hidden"), 5000);
+        showAdminFeedback("Enlace copiado. Compártelo y tus alumnos verán estas preguntas automáticamente.");
       } catch {
         window.prompt("Copia este enlace actualizado para tus alumnos:", shareUrl);
       }
+    }
+
+    function withTimeout(promise, ms) {
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("TIMEOUT_MS_" + ms)), ms))
+      ]);
     }
 
     function loadLocalSubmissions() {
@@ -882,17 +954,54 @@
       saveLocalSubmissions(list);
     }
 
+    function loadLocalTimerSeconds() {
+      try {
+        const raw = localStorage.getItem(STORAGE_TIMER);
+        if (raw === null) return null;
+        const n = Number(raw);
+        return Number.isFinite(n) ? Math.max(0, Math.min(14400, Math.floor(n))) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function cacheTimerLocally(seconds) {
+      try {
+        localStorage.setItem(STORAGE_TIMER, String(Math.max(0, Math.min(14400, Math.floor(seconds)))));
+      } catch {}
+    }
+
+    function loadTimerSeconds() {
+      if (hasServerTimerDoc && (urlVersionMs === 0 || serverTimerUpdatedMs >= urlVersionMs)) {
+        return serverTimerSeconds;
+      }
+      if (urlSharedQuestions.length > 0 || urlTimerSeconds > 0) {
+        return urlTimerSeconds;
+      }
+      const localT = loadLocalTimerSeconds();
+      return localT !== null ? localT : 0;
+    }
+
+    function formatMMSS(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+    }
+
     function updateRegPill() {
       const list = loadQuestions();
+      const timerSec = loadTimerSeconds();
+      const timerSuffix = timerSec > 0 ? ` · ${formatMMSS(timerSec)}` : "";
       const pill = document.getElementById("regSyncPill");
       if (serverQuestions.length > 0) {
-        pill.textContent = `${list.length} preguntas · Servidor`;
+        pill.textContent = `${list.length} preguntas${timerSuffix} · Servidor`;
         pill.className = "pill ok";
       } else if (urlSharedQuestions.length > 0) {
-        pill.textContent = `${list.length} preguntas · Enlace`;
+        pill.textContent = `${list.length} preguntas${timerSuffix} · Enlace`;
         pill.className = "pill ok";
       } else {
-        pill.textContent = `${list.length} preguntas`;
+        pill.textContent = `${list.length} preguntas${timerSuffix}`;
         pill.className = "pill";
       }
     }
@@ -932,17 +1041,62 @@
         adminGoogleBtn.classList.remove("hidden");
         adminSignOutBtn.classList.add("hidden");
       }
+      if (isGlobalAdminUser(currentUser)) {
+        document.getElementById("domainAuthNotice").classList.add("hidden");
+      }
     }
+
+    function showDomainAuthNotice() {
+      const box = document.getElementById("domainAuthNotice");
+      const text = document.getElementById("domainAuthText");
+      const host = window.location.hostname || window.location.origin;
+      text.textContent = `Para conectar tu cuenta docente (${ADMIN_EMAIL}) desde "${host}", copia este dominio y agrégalo una sola vez en Firebase Console > Authentication > Settings > Dominios autorizados.`;
+      box.classList.remove("hidden");
+    }
+
+    document.getElementById("copyHostDomainBtn").onclick = async () => {
+      const host = window.location.hostname || window.location.origin;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(host);
+          showAdminFeedback(`Dominio "${host}" copiado al portapapeles.`);
+        } else {
+          window.prompt("Copia este dominio para Firebase Console:", host);
+        }
+      } catch {
+        window.prompt("Copia este dominio para Firebase Console:", host);
+      }
+    };
+
+    getRedirectResult(auth).catch((err) => {
+      const code = err && err.code ? err.code : "";
+      if (code === "auth/unauthorized-domain") {
+        showDomainAuthNotice();
+      }
+    });
 
     async function handleGoogleLogin() {
       try {
         await signInWithPopup(auth, googleProvider);
       } catch (err) {
         const code = err && err.code ? err.code : "";
-        if (code === "auth/unauthorized-domain") {
-          alert(
-            `El dominio "${window.location.hostname}" aún no está autorizado en Firebase Auth. Puedes agregarlo en Firebase Console o seguir usando "Copiar enlace para alumnos" después de editar tus preguntas.`
-          );
+        if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+          try {
+            await signInWithRedirect(auth, googleProvider);
+          } catch (redirErr) {
+            if (redirErr && redirErr.code === "auth/unauthorized-domain") {
+              showDomainAuthNotice();
+            } else {
+              alert("No se pudo iniciar sesión con Google: " + (redirErr.message || code));
+            }
+          }
+        } else if (code === "auth/unauthorized-domain") {
+          showDomainAuthNotice();
+          if (views.adminDash.classList.contains("hidden")) {
+            alert(
+              `Para conectar Google en "${window.location.hostname}", agrega este dominio en Firebase Console > Authentication > Settings > Dominios autorizados.`
+            );
+          }
         } else if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
           alert("No se pudo iniciar sesión con Google: " + (err.message || code));
         }
@@ -968,6 +1122,63 @@
         renderQuestionsAdmin();
       }
     }
+
+    function applyServerTimer(seconds, updatedMs) {
+      hasServerTimerDoc = true;
+      serverTimerSeconds = Math.max(0, Math.min(14400, Math.floor(Number(seconds || 0))));
+      serverTimerUpdatedMs = updatedMs || 0;
+      serverTimerReady = true;
+      resolveInitialTimerLoad(true);
+      if (urlVersionMs === 0 || updatedMs >= urlVersionMs) {
+        cacheTimerLocally(serverTimerSeconds);
+      }
+      updateRegPill();
+      if (!views.adminDash.classList.contains("hidden")) {
+        renderTimerAdminUI();
+      }
+    }
+
+    async function fetchTimerViaRest() {
+      try {
+        const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${FIRESTORE_DB_ID}/documents/quiz_settings/default?key=${firebaseConfig.apiKey}`;
+        const resp = await fetch(endpoint);
+        if (!resp.ok) return;
+        const docJson = await resp.json();
+        if (docJson && docJson.fields) {
+          const sec = docJson.fields.timerSeconds ? Number(docJson.fields.timerSeconds.integerValue || 0) : 0;
+          const updMs = docJson.fields.updatedAt && docJson.fields.updatedAt.timestampValue
+            ? Date.parse(docJson.fields.updatedAt.timestampValue)
+            : 0;
+          applyServerTimer(sec, updMs);
+        }
+      } catch (e) {
+        console.warn("REST fallback temporizador:", e);
+      } finally {
+        if (!serverTimerReady) {
+          serverTimerReady = true;
+          resolveInitialTimerLoad(false);
+        }
+      }
+    }
+    fetchTimerViaRest();
+
+    onSnapshot(
+      doc(db, "quiz_settings", "default"),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          const updMs = data.updatedAt && data.updatedAt.toMillis ? data.updatedAt.toMillis() : 0;
+          applyServerTimer(data.timerSeconds || 0, updMs);
+        } else {
+          serverTimerReady = true;
+          resolveInitialTimerLoad(false);
+        }
+      },
+      () => {
+        serverTimerReady = true;
+        resolveInitialTimerLoad(false);
+      }
+    );
 
     // Fast REST fallback in case WebChannel is delayed on mobile/school networks
     async function fetchQuestionsViaRest() {
@@ -1193,8 +1404,123 @@
       });
     }
 
+    function stopQuizTimer() {
+      if (quizTimerInterval) {
+        clearInterval(quizTimerInterval);
+        quizTimerInterval = null;
+      }
+    }
+
+    function updateQuizTimerBadge() {
+      const badge = document.getElementById("quizTimerBadge");
+      if (!badge) return;
+      if (quizRemainingSeconds <= 0 && !quizTimerInterval && loadTimerSeconds() <= 0) {
+        badge.classList.add("hidden");
+        return;
+      }
+      badge.classList.remove("hidden");
+      badge.textContent = formatMMSS(quizRemainingSeconds);
+      badge.className = quizRemainingSeconds <= 30 ? "pill danger mono" : "pill mono";
+    }
+
+    async function syncSubmissionToServer(isFinal) {
+      if (!currentRemoteSubmissionId || !currentRemoteCollection) return;
+      currentRemoteSynced = false;
+      const statusStr = isFinal ? "completed" : "in_progress";
+      const rawAnswers = currentSubmission.answers.map((a) => a.raw);
+      const correctCount = currentSubmission.answers.filter((a) => a.correct).length;
+      try {
+        await withTimeout(
+          updateDoc(doc(db, currentRemoteCollection, currentRemoteSubmissionId), {
+            status: statusStr,
+            answeredCount: rawAnswers.length,
+            correctCount,
+            gradeScore: currentSubmission.gradeScore,
+            answers: rawAnswers,
+            updatedAt: serverTimestamp()
+          }),
+          3500
+        );
+        currentRemoteSynced = true;
+      } catch (err) {
+        console.warn("Error SDK actualizando envío, intentando REST:", err);
+        if (currentRemoteCollection === "link_submissions") {
+          try {
+            await updateLinkSubmissionViaRest(
+              currentRemoteSubmissionId,
+              statusStr,
+              rawAnswers.length,
+              correctCount,
+              currentSubmission.gradeScore,
+              rawAnswers
+            );
+            currentRemoteSynced = true;
+          } catch (restErr) {
+            console.warn("Error REST actualizando respuesta:", restErr);
+          }
+        }
+      }
+    }
+
+    function showCompletedSummary(timedOut) {
+      const correctCount = currentSubmission.answers.filter((a) => a.correct).length;
+      document.getElementById("completedHeading").textContent = timedOut ? "¡Se acabó el tiempo!" : "¡Evaluación Completada!";
+      document.getElementById("completedStudent").textContent = currentSubmission.studentInfo;
+      document.getElementById("completedGrade").textContent = `${Number(currentSubmission.gradeScore || 0).toFixed(1)} / 10`;
+      document.getElementById("completedCorrect").textContent = `${correctCount} de ${activeQuestionsSnapshot.length} correctas`;
+      document.getElementById("completedSyncNote").textContent = currentRemoteSynced
+        ? "Tus respuestas y nota quedaron guardadas en el servidor."
+        : "Respuestas registradas en este navegador.";
+      showView("completed");
+    }
+
+    async function handleTimeUp() {
+      if (quizEndedByTimeout) return;
+      stopQuizTimer();
+      quizEndedByTimeout = true;
+      locked = true;
+      document.querySelectorAll(".option-btn").forEach((b) => (b.disabled = true));
+
+      const correctCount = currentSubmission.answers.filter((a) => a.correct).length;
+      currentSubmission.correctCount = correctCount;
+      currentSubmission.totalQuestions = activeQuestionsSnapshot.length;
+      currentSubmission.gradeScore = Math.round((correctCount / activeQuestionsSnapshot.length) * 100) / 10;
+      currentSubmission.status = "Completado";
+      upsertLocalSubmission(currentSubmission);
+
+      document.getElementById("timeUpModal").classList.remove("hidden");
+      await syncSubmissionToServer(true);
+    }
+
+    document.getElementById("timeUpConfirmBtn").onclick = () => {
+      document.getElementById("timeUpModal").classList.add("hidden");
+      showCompletedSummary(true);
+    };
+
+    function startQuizTimer(totalSeconds) {
+      stopQuizTimer();
+      const badge = document.getElementById("quizTimerBadge");
+      if (!totalSeconds || totalSeconds <= 0) {
+        badge.classList.add("hidden");
+        return;
+      }
+      quizRemainingSeconds = totalSeconds;
+      updateQuizTimerBadge();
+      quizTimerInterval = setInterval(() => {
+        if (quizEndedByTimeout || views.quiz.classList.contains("hidden")) {
+          stopQuizTimer();
+          return;
+        }
+        quizRemainingSeconds = Math.max(0, quizRemainingSeconds - 1);
+        updateQuizTimerBadge();
+        if (quizRemainingSeconds <= 0) {
+          handleTimeUp();
+        }
+      }, 1000);
+    }
+
     async function handleAnswer(selectedIndex, btnEl) {
-      if (locked) return;
+      if (locked || quizEndedByTimeout) return;
       locked = true;
 
       const q = activeQuestionsSnapshot[currentIndex];
@@ -1226,54 +1552,21 @@
       currentSubmission.totalQuestions = activeQuestionsSnapshot.length;
       currentSubmission.gradeScore = Math.round((correctCount / activeQuestionsSnapshot.length) * 100) / 10;
       const isFinal = currentIndex === activeQuestionsSnapshot.length - 1;
+      if (isFinal) {
+        stopQuizTimer();
+      }
       currentSubmission.status = isFinal ? "Completado" : "En curso";
       upsertLocalSubmission(currentSubmission);
 
-      if (currentRemoteSubmissionId && currentRemoteCollection) {
-        const statusStr = isFinal ? "completed" : "in_progress";
-        const rawAnswers = currentSubmission.answers.map((a) => a.raw);
-        try {
-          await updateDoc(doc(db, currentRemoteCollection, currentRemoteSubmissionId), {
-            status: statusStr,
-            answeredCount: rawAnswers.length,
-            correctCount,
-            gradeScore: currentSubmission.gradeScore,
-            answers: rawAnswers,
-            updatedAt: serverTimestamp()
-          });
-          currentRemoteSynced = true;
-        } catch (err) {
-          console.warn("Error SDK actualizando envío, intentando REST:", err);
-          if (currentRemoteCollection === "link_submissions") {
-            try {
-              await updateLinkSubmissionViaRest(
-                currentRemoteSubmissionId,
-                statusStr,
-                rawAnswers.length,
-                correctCount,
-                currentSubmission.gradeScore,
-                rawAnswers
-              );
-              currentRemoteSynced = true;
-            } catch (restErr) {
-              console.warn("Error REST actualizando respuesta:", restErr);
-            }
-          }
-        }
-      }
+      await syncSubmissionToServer(isFinal);
 
       document.getElementById("progressFill").style.width = `${((currentIndex + 1) / activeQuestionsSnapshot.length) * 100}%`;
 
       setTimeout(() => {
+        if (quizEndedByTimeout) return;
         locked = false;
         if (isFinal) {
-          document.getElementById("completedStudent").textContent = currentSubmission.studentInfo;
-          document.getElementById("completedGrade").textContent = `${currentSubmission.gradeScore.toFixed(1)} / 10`;
-          document.getElementById("completedCorrect").textContent = `${correctCount} de ${activeQuestionsSnapshot.length} correctas`;
-          document.getElementById("completedSyncNote").textContent = currentRemoteSynced
-            ? "Tus respuestas y nota quedaron guardadas en el servidor."
-            : "Respuestas registradas en este navegador.";
-          showView("completed");
+          showCompletedSummary(false);
         } else {
           currentIndex += 1;
           renderQuestion();
@@ -1293,11 +1586,11 @@
       }
       err.classList.add("hidden");
 
-      if (!serverQuestionsReady) {
+      if (!serverQuestionsReady || !serverTimerReady) {
         btn.disabled = true;
-        btn.textContent = "Cargando preguntas...";
+        btn.textContent = "Cargando...";
         await Promise.race([
-          initialServerLoadPromise,
+          Promise.all([initialServerLoadPromise, initialTimerLoadPromise]),
           new Promise((r) => setTimeout(r, 2500))
         ]);
         btn.textContent = "Guardar";
@@ -1305,9 +1598,12 @@
       }
 
       activeQuestionsSnapshot = loadQuestions();
+      const configuredTimerSec = loadTimerSeconds();
       currentRemoteSubmissionId = null;
       currentRemoteCollection = null;
       currentRemoteSynced = false;
+      quizEndedByTimeout = false;
+      locked = false;
 
       currentSubmission = {
         id: "sub_" + Date.now(),
@@ -1323,26 +1619,9 @@
       btn.textContent = "Registrando...";
       try {
         if (currentUser) {
-          const docRef = await addDoc(collection(db, "submissions"), {
-            userId: currentUser.uid,
-            studentInfo: val,
-            status: "in_progress",
-            totalQuestions: activeQuestionsSnapshot.length,
-            answeredCount: 0,
-            correctCount: 0,
-            gradeScore: 0,
-            answers: [],
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-          currentRemoteSubmissionId = docRef.id;
-          currentRemoteCollection = "submissions";
-          currentSubmission.id = docRef.id;
-          currentRemoteSynced = true;
-        } else {
-          const linkId = generateLinkSubmissionId();
-          try {
-            await setDoc(doc(db, "link_submissions", linkId), {
+          const docRef = await withTimeout(
+            addDoc(collection(db, "submissions"), {
+              userId: currentUser.uid,
               studentInfo: val,
               status: "in_progress",
               totalQuestions: activeQuestionsSnapshot.length,
@@ -1350,10 +1629,33 @@
               correctCount: 0,
               gradeScore: 0,
               answers: [],
-              source: "web_link",
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp()
-            });
+            }),
+            4000
+          );
+          currentRemoteSubmissionId = docRef.id;
+          currentRemoteCollection = "submissions";
+          currentSubmission.id = docRef.id;
+          currentRemoteSynced = true;
+        } else {
+          const linkId = generateLinkSubmissionId();
+          try {
+            await withTimeout(
+              setDoc(doc(db, "link_submissions", linkId), {
+                studentInfo: val,
+                status: "in_progress",
+                totalQuestions: activeQuestionsSnapshot.length,
+                answeredCount: 0,
+                correctCount: 0,
+                gradeScore: 0,
+                answers: [],
+                source: "web_link",
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+              }),
+              3500
+            );
           } catch (sdkErr) {
             console.warn("Error SDK iniciando envío de enlace, intentando REST:", sdkErr);
             await createLinkSubmissionViaRest(linkId, val, activeQuestionsSnapshot.length);
@@ -1375,6 +1677,7 @@
       upsertLocalSubmission(currentSubmission);
       showView("quiz");
       renderQuestion();
+      startQuizTimer(configuredTimerSec);
     };
 
     document.getElementById("nextStudentBtn").onclick = () => {
@@ -1468,6 +1771,28 @@
       const list = isGlobalAdminUser(currentUser) || (currentUser && serverSubmissions.length > 0)
         ? serverSubmissions
         : loadLocalSubmissions();
+      const statsRow = document.getElementById("adminStatsRow");
+      const completedCount = list.filter((s) => s.status === "Completado").length;
+      const avg = list.length > 0 ? (list.reduce((acc, s) => acc + Number(s.gradeScore || 0), 0) / list.length) : 0;
+      statsRow.replaceChildren();
+      [
+        ["Estudiantes", String(list.length)],
+        ["Completados", String(completedCount)],
+        ["Promedio", avg.toFixed(1)]
+      ].forEach(([lbl, valText]) => {
+        const box = document.createElement("div");
+        box.style.cssText = "background:#f8fafc;border:1px solid var(--border);border-radius:14px;padding:10px 12px;";
+        const lEl = document.createElement("div");
+        lEl.style.cssText = "font-size:0.75rem;color:var(--muted);font-weight:600;";
+        lEl.textContent = lbl;
+        const vEl = document.createElement("div");
+        vEl.className = "mono";
+        vEl.style.cssText = "font-size:1.25rem;color:var(--primary);margin-top:2px;";
+        vEl.textContent = valText;
+        box.append(lEl, vEl);
+        statsRow.appendChild(box);
+      });
+
       const container = document.getElementById("submissionsList");
       const detail = document.getElementById("submissionDetail");
       detail.classList.add("hidden");
@@ -1476,7 +1801,9 @@
       if (list.length === 0) {
         const empty = document.createElement("p");
         empty.style.color = "var(--muted)";
-        empty.textContent = "Aún no hay evaluaciones registradas.";
+        empty.textContent = isGlobalAdminUser(currentUser)
+          ? "Aún no hay evaluaciones registradas en el servidor."
+          : `Conecta tu cuenta docente (${ADMIN_EMAIL}) arriba para ver las evaluaciones guardadas en el servidor.`;
         container.appendChild(empty);
         return;
       }
@@ -1578,7 +1905,57 @@
       await batch.commit();
     }
 
+    function renderTimerAdminUI() {
+      const sec = loadTimerSeconds();
+      const pill = document.getElementById("timerStatusPill");
+      pill.textContent = sec > 0 ? `Activo: ${formatMMSS(sec)}` : "Sin límite";
+      pill.className = sec > 0 ? "pill ok" : "pill";
+      document.getElementById("timerMinutesInput").value = String(Math.floor(sec / 60));
+      document.getElementById("timerSecondsInput").value = String(sec % 60);
+    }
+
+    async function saveAdminTimerSeconds(seconds) {
+      const clamped = Math.max(0, Math.min(14400, Math.floor(Number(seconds || 0))));
+      cacheTimerLocally(clamped);
+      urlTimerSeconds = clamped;
+      syncUrlStateWithQuestions(loadQuestions());
+
+      if (isGlobalAdminUser(currentUser)) {
+        try {
+          await setDoc(doc(db, "quiz_settings", "default"), {
+            timerSeconds: clamped,
+            updatedAt: serverTimestamp()
+          });
+          hasServerTimerDoc = true;
+          serverTimerSeconds = clamped;
+          serverTimerUpdatedMs = Date.now();
+          showAdminFeedback(
+            clamped > 0
+              ? `Temporizador guardado en el servidor: ${formatMMSS(clamped)}.`
+              : "Temporizador desactivado en el servidor."
+          );
+        } catch (err) {
+          alert("Error guardando temporizador en servidor: " + (err.message || err));
+        }
+      } else {
+        showAdminFeedback(`Temporizador guardado localmente. Conecta ${ADMIN_EMAIL} para publicarlo o usa "Copiar enlace".`, true);
+      }
+      updateRegPill();
+      renderTimerAdminUI();
+    }
+
+    document.querySelectorAll(".timer-preset-btn").forEach((btn) => {
+      btn.onclick = () => saveAdminTimerSeconds(Number(btn.dataset.sec || 0));
+    });
+
+    document.getElementById("saveTimerBtn").onclick = () => {
+      const m = Math.max(0, Math.min(240, Math.floor(Number(document.getElementById("timerMinutesInput").value || 0))));
+      const s = Math.max(0, Math.min(59, Math.floor(Number(document.getElementById("timerSecondsInput").value || 0))));
+      saveAdminTimerSeconds(m * 60 + s);
+    };
+
     function renderQuestionsAdmin() {
+      renderTimerAdminUI();
       const questions = loadQuestions();
       const sourceText = isGlobalAdminUser(currentUser) && serverQuestions.length > 0
         ? "sincronizadas en servidor"
@@ -1630,9 +2007,12 @@
               } else {
                 await deleteDoc(doc(db, "questions", q.id));
               }
+              showAdminFeedback("Pregunta eliminada del servidor para todos tus enlaces.");
             } catch (err) {
               console.warn("Error eliminando del servidor:", err);
             }
+          } else {
+            showAdminFeedback(`Cambio local: conecta ${ADMIN_EMAIL} arriba para publicarlo en el servidor o usa "Copiar enlace".`, true);
           }
           updateRegPill();
           renderQuestionsAdmin();
@@ -1759,6 +2139,9 @@
               updatedAt: serverTimestamp()
             });
           }
+          showAdminFeedback("Preguntas guardadas en el servidor. Todos tus enlaces ya muestran este cambio.");
+        } else {
+          showAdminFeedback(`Guardado en este navegador. Conecta ${ADMIN_EMAIL} para guardarlo en el servidor o usa "Copiar enlace".`, true);
         }
 
         questionModal.classList.add("hidden");
@@ -1824,9 +2207,15 @@
         const defaults = cloneDefaults();
         await clearServerSubmissions();
         localStorage.removeItem(STORAGE_QUESTIONS);
+        localStorage.removeItem(STORAGE_TIMER);
+        urlTimerSeconds = 0;
         syncUrlStateWithQuestions(defaults);
         if (isGlobalAdminUser(currentUser)) {
           await replaceServerQuestions(defaults);
+          await setDoc(doc(db, "quiz_settings", "default"), {
+            timerSeconds: 0,
+            updatedAt: serverTimestamp()
+          });
         }
         resetModal.classList.add("hidden");
         updateRegPill();

@@ -83,6 +83,32 @@ service cloud.firestore {
              data.published is bool;
     }
 
+    function isValidQuizSettings(data) {
+      return data.timerSeconds is int &&
+             data.timerSeconds >= 0 &&
+             data.timerSeconds <= 14400;
+    }
+
+    match /quiz_settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidId(settingId) &&
+                       incoming().keys().hasAll(['timerSeconds', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['timerSeconds', 'updatedAt']) &&
+                       isValidQuizSettings(incoming()) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isAdmin() &&
+                       isValidId(settingId) &&
+                       isValidQuizSettings(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['timerSeconds', 'updatedAt']) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
     match /questions/{questionId} {
       allow get: if isValidId(questionId) && (isAdmin() || existing().published == true);
       allow list: if isAdmin() || existing().published == true;

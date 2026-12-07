@@ -553,4 +553,80 @@ test("Shared /link_submissions accepts student web link responses while locking 
   await assertSucceeds(verifiedAdminDb.collection("link_submissions").doc(linkId).delete());
 });
 
+test("Shared /quiz_settings timer rules and zero-answer timeout completion work securely", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const verifiedAdminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+
+  const t1 = new Date(Date.now() - 3000);
+  const t2 = new Date(Date.now() - 1000);
+
+  // Non-admin cannot create or update timer settings
+  await assertFails(
+    aliceDb.collection("quiz_settings").doc("default").set({
+      timerSeconds: 300,
+      updatedAt: t1,
+    })
+  );
+
+  // Admin rejects invalid timerSeconds (> 14400 or negative)
+  await assertFails(
+    verifiedAdminDb.collection("quiz_settings").doc("default").set({
+      timerSeconds: 20000,
+      updatedAt: t1,
+    })
+  );
+
+  // Verified admin creates and updates timer duration
+  await assertSucceeds(
+    verifiedAdminDb.collection("quiz_settings").doc("default").set({
+      timerSeconds: 180,
+      updatedAt: t1,
+    })
+  );
+  await assertSucceeds(
+    verifiedAdminDb.collection("quiz_settings").doc("default").update({
+      timerSeconds: 300,
+      updatedAt: t2,
+    })
+  );
+
+  // Students and unauthenticated links can read /quiz_settings/default, cannot list collection
+  await assertSucceeds(unauthDb.collection("quiz_settings").doc("default").get());
+  await assertSucceeds(aliceDb.collection("quiz_settings").doc("default").get());
+  await assertFails(unauthDb.collection("quiz_settings").get());
+
+  // Student link timeout with 0 answered questions closes cleanly as completed
+  const timeoutLinkId = "web_timeout_1234567890abcdef1234";
+  await assertSucceeds(
+    unauthDb.collection("link_submissions").doc(timeoutLinkId).set({
+      studentInfo: "6A - Mateo Gómez",
+      status: "in_progress",
+      totalQuestions: 4,
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      source: "web_link",
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+  await assertSucceeds(
+    unauthDb.collection("link_submissions").doc(timeoutLinkId).update({
+      status: "completed",
+      answeredCount: 0,
+      correctCount: 0,
+      gradeScore: 0.0,
+      answers: [],
+      updatedAt: t2,
+    })
+  );
+});
+
 

@@ -72,3 +72,11 @@ data class AdminConfig(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class QuizSettings(
+    @DocumentId val id: String = "",
+    val timerSeconds: Int = 0,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
