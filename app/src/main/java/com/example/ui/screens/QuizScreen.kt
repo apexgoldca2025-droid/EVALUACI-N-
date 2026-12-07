@@ -414,6 +414,9 @@ fun QuizCompletedScreen(
     totalQuestions: Int,
     gradeScore: Double,
     endedByTimeout: Boolean = false,
+    isServerSynced: Boolean = true,
+    isRetryingSync: Boolean = false,
+    onRetrySync: () -> Unit = {},
     onFinishForNextStudent: () -> Unit
 ) {
     val quizColors = LocalQuizColors.current
@@ -501,15 +504,30 @@ fun QuizCompletedScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Surface(
-                            color = quizColors.correctContainer,
+                            color = if (isServerSynced) quizColors.correctContainer
+                            else MaterialTheme.colorScheme.errorContainer,
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(
-                                text = "Tus respuestas y nota fueron registradas",
+                                text = if (isServerSynced) {
+                                    "Tus respuestas y nota quedaron guardadas en el servidor"
+                                } else {
+                                    "No se pudo confirmar el guardado en el servidor"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
-                                color = quizColors.onCorrectContainer,
+                                color = if (isServerSynced) quizColors.onCorrectContainer
+                                else MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                             )
+                        }
+                        if (!isServerSynced) {
+                            TextButton(
+                                onClick = onRetrySync,
+                                enabled = !isRetryingSync,
+                                modifier = Modifier.testTag("retry_sync_button")
+                            ) {
+                                Text(if (isRetryingSync) "Guardando..." else "Reintentar guardar en servidor")
+                            }
                         }
                     }
                 }

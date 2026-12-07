@@ -434,6 +434,7 @@
         <div id="completedCorrect" style="color:var(--muted);"></div>
       </div>
       <p id="completedSyncNote" style="font-size:0.86rem; color:var(--muted); margin-top:0;"></p>
+      <button id="retrySyncBtn" class="icon-btn hidden" type="button" style="width:100%; justify-content:center; margin-bottom:10px;">Reintentar guardar en servidor</button>
       <button id="nextStudentBtn" class="btn-primary" type="button">Nuevo Estudiante</button>
     </section>
 
@@ -1566,6 +1567,25 @@
       }
     }
 
+    let adminPollInterval = null;
+    let adminSubmissionsLoading = false;
+
+    function startAdminAutoRefresh() {
+      stopAdminAutoRefresh();
+      adminPollInterval = setInterval(() => {
+        if (!views.adminDash.classList.contains("hidden") && currentUser) {
+          fetchAdminSubmissionsViaRest(currentUser);
+        }
+      }, 8000);
+    }
+
+    function stopAdminAutoRefresh() {
+      if (adminPollInterval) {
+        clearInterval(adminPollInterval);
+        adminPollInterval = null;
+      }
+    }
+
     function subscribeSubmissionsForUser(user) {
       submissionsUnsubs.forEach((unsub) => {
         try { unsub(); } catch {}
@@ -1575,13 +1595,20 @@
       linkServerSubmissions = [];
       serverSubmissions = [];
       if (!user) {
+        adminSubmissionsLoading = false;
         if (!views.adminDash.classList.contains("hidden")) {
           renderAdminDashboard();
         }
         return;
       }
 
-      fetchAdminSubmissionsViaRest(user);
+      adminSubmissionsLoading = true;
+      fetchAdminSubmissionsViaRest(user).finally(() => {
+        adminSubmissionsLoading = false;
+        if (!views.adminDash.classList.contains("hidden")) {
+          renderAdminDashboard();
+        }
+      });
 
       if (isGlobalAdminUser(user)) {
         const unsubApp = onSnapshot(
@@ -1714,33 +1741,43 @@
         currentRemoteSubmissionId = subId;
         currentRemoteCollection = "submissions";
         currentSubmission.id = subId;
+
+        // REST-first: fast stateless HTTPS POST (~150ms), avoids WebChannel stalls on mobile
         try {
+          const idToken = await withTimeout(currentUser.getIdToken(), 4000);
           await withTimeout(
-            setDoc(doc(db, "submissions", subId), {
-              userId: currentUser.uid,
-              studentInfo,
-              status: "in_progress",
-              totalQuestions: totalQ,
-              answeredCount: 0,
-              correctCount: 0,
-              gradeScore: 0,
-              answers: [],
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp()
-            }),
-            3500
+            createUserSubmissionViaRest(idToken, subId, currentUser.uid, studentInfo, totalQ),
+            6000
           );
           currentRemoteCreatedOnServer = true;
           return true;
-        } catch (sdkErr) {
-          console.warn("Error SDK creando /submissions, intentando REST autenticado:", sdkErr);
-          try {
-            const idToken = await currentUser.getIdToken();
-            await createUserSubmissionViaRest(idToken, subId, currentUser.uid, studentInfo, totalQ);
+        } catch (restErr) {
+          const msg = String((restErr && restErr.message) || restErr || "");
+          if (msg.includes("ALREADY_EXISTS") || msg.includes("already exists") || msg.includes("HTTP 409")) {
             currentRemoteCreatedOnServer = true;
             return true;
-          } catch (restErr) {
-            console.warn("Error REST creando /submissions:", restErr);
+          }
+          console.warn("REST create /submissions falló, intentando SDK:", restErr);
+          try {
+            await withTimeout(
+              setDoc(doc(db, "submissions", subId), {
+                userId: currentUser.uid,
+                studentInfo,
+                status: "in_progress",
+                totalQuestions: totalQ,
+                answeredCount: 0,
+                correctCount: 0,
+                gradeScore: 0,
+                answers: [],
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+              }),
+              4000
+            );
+            currentRemoteCreatedOnServer = true;
+            return true;
+          } catch (sdkErr) {
+            console.warn("SDK create /submissions también falló:", sdkErr);
             return false;
           }
         }
@@ -1752,32 +1789,38 @@
         currentRemoteCollection = "link_submissions";
         currentSubmission.id = linkId;
         currentSubmission.source = "web_link";
+
         try {
-          await withTimeout(
-            setDoc(doc(db, "link_submissions", linkId), {
-              studentInfo,
-              status: "in_progress",
-              totalQuestions: totalQ,
-              answeredCount: 0,
-              correctCount: 0,
-              gradeScore: 0,
-              answers: [],
-              source: "web_link",
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp()
-            }),
-            3500
-          );
+          await withTimeout(createLinkSubmissionViaRest(linkId, studentInfo, totalQ), 6000);
           currentRemoteCreatedOnServer = true;
           return true;
-        } catch (sdkErr) {
-          console.warn("Error SDK creando /link_submissions, intentando REST:", sdkErr);
-          try {
-            await createLinkSubmissionViaRest(linkId, studentInfo, totalQ);
+        } catch (restErr) {
+          const msg = String((restErr && restErr.message) || restErr || "");
+          if (msg.includes("ALREADY_EXISTS") || msg.includes("already exists") || msg.includes("HTTP 409")) {
             currentRemoteCreatedOnServer = true;
             return true;
-          } catch (restErr) {
-            console.warn("Error REST creando /link_submissions:", restErr);
+          }
+          console.warn("REST create /link_submissions falló, intentando SDK:", restErr);
+          try {
+            await withTimeout(
+              setDoc(doc(db, "link_submissions", linkId), {
+                studentInfo,
+                status: "in_progress",
+                totalQuestions: totalQ,
+                answeredCount: 0,
+                correctCount: 0,
+                gradeScore: 0,
+                answers: [],
+                source: "web_link",
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+              }),
+              4000
+            );
+            currentRemoteCreatedOnServer = true;
+            return true;
+          } catch (sdkErr) {
+            console.warn("SDK create /link_submissions también falló:", sdkErr);
             return false;
           }
         }
@@ -1786,58 +1829,93 @@
 
     async function syncSubmissionToServer(isFinal) {
       currentRemoteSynced = false;
-      const created = await ensureRemoteSubmissionCreated();
-      if (!created || !currentRemoteSubmissionId || !currentRemoteCollection) return;
+      const attempts = isFinal ? 2 : 1;
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        const created = await ensureRemoteSubmissionCreated();
+        if (created && currentRemoteSubmissionId && currentRemoteCollection) {
+          const statusStr = isFinal ? "completed" : "in_progress";
+          const rawAnswers = currentSubmission.answers.map((a) => a.raw);
+          const correctCount = currentSubmission.answers.filter((a) => a.correct).length;
 
-      const statusStr = isFinal ? "completed" : "in_progress";
-      const rawAnswers = currentSubmission.answers.map((a) => a.raw);
-      const correctCount = currentSubmission.answers.filter((a) => a.correct).length;
-      try {
-        await withTimeout(
-          updateDoc(doc(db, currentRemoteCollection, currentRemoteSubmissionId), {
-            status: statusStr,
-            answeredCount: rawAnswers.length,
-            correctCount,
-            gradeScore: currentSubmission.gradeScore,
-            answers: rawAnswers,
-            updatedAt: serverTimestamp()
-          }),
-          3500
-        );
-        currentRemoteSynced = true;
-      } catch (err) {
-        console.warn("Error SDK actualizando envío, intentando REST:", err);
-        if (currentRemoteCollection === "submissions" && currentUser) {
-          try {
-            const idToken = await currentUser.getIdToken();
-            await updateUserSubmissionViaRest(
-              idToken,
-              currentRemoteSubmissionId,
-              statusStr,
-              rawAnswers.length,
-              correctCount,
-              currentSubmission.gradeScore,
-              rawAnswers
-            );
-            currentRemoteSynced = true;
-          } catch (restErr) {
-            console.warn("Error REST actualizando /submissions:", restErr);
+          // REST-first for immediate reliable upload
+          if (currentRemoteCollection === "submissions" && currentUser) {
+            try {
+              const idToken = await withTimeout(currentUser.getIdToken(), 4000);
+              await withTimeout(
+                updateUserSubmissionViaRest(
+                  idToken,
+                  currentRemoteSubmissionId,
+                  statusStr,
+                  rawAnswers.length,
+                  correctCount,
+                  currentSubmission.gradeScore,
+                  rawAnswers
+                ),
+                6000
+              );
+              currentRemoteSynced = true;
+              break;
+            } catch (restErr) {
+              console.warn("REST update /submissions falló, intentando SDK:", restErr);
+            }
+          } else if (currentRemoteCollection === "link_submissions") {
+            try {
+              await withTimeout(
+                updateLinkSubmissionViaRest(
+                  currentRemoteSubmissionId,
+                  statusStr,
+                  rawAnswers.length,
+                  correctCount,
+                  currentSubmission.gradeScore,
+                  rawAnswers
+                ),
+                6000
+              );
+              currentRemoteSynced = true;
+              break;
+            } catch (restErr) {
+              console.warn("REST update /link_submissions falló, intentando SDK:", restErr);
+            }
           }
-        } else if (currentRemoteCollection === "link_submissions") {
+
           try {
-            await updateLinkSubmissionViaRest(
-              currentRemoteSubmissionId,
-              statusStr,
-              rawAnswers.length,
-              correctCount,
-              currentSubmission.gradeScore,
-              rawAnswers
+            await withTimeout(
+              updateDoc(doc(db, currentRemoteCollection, currentRemoteSubmissionId), {
+                status: statusStr,
+                answeredCount: rawAnswers.length,
+                correctCount,
+                gradeScore: currentSubmission.gradeScore,
+                answers: rawAnswers,
+                updatedAt: serverTimestamp()
+              }),
+              4000
             );
             currentRemoteSynced = true;
-          } catch (restErr) {
-            console.warn("Error REST actualizando /link_submissions:", restErr);
+            break;
+          } catch (sdkErr) {
+            console.warn("SDK update falló:", sdkErr);
           }
         }
+        if (attempt + 1 < attempts) {
+          await new Promise((r) => setTimeout(r, 600));
+        }
+      }
+      if (!views.completed.classList.contains("hidden")) {
+        updateCompletedSyncUI();
+      }
+    }
+
+    function updateCompletedSyncUI() {
+      const note = document.getElementById("completedSyncNote");
+      const retryBtn = document.getElementById("retrySyncBtn");
+      if (currentRemoteSynced) {
+        note.textContent = "Tus respuestas y nota quedaron guardadas en el servidor.";
+        note.style.color = "var(--green)";
+        retryBtn.classList.add("hidden");
+      } else {
+        note.textContent = "No se pudo confirmar la subida al servidor. Pulsa el botón de abajo para reintentar.";
+        note.style.color = "var(--red)";
+        retryBtn.classList.remove("hidden");
       }
     }
 
@@ -1847,11 +1925,18 @@
       document.getElementById("completedStudent").textContent = currentSubmission.studentInfo;
       document.getElementById("completedGrade").textContent = `${Number(currentSubmission.gradeScore || 0).toFixed(1)} / 10`;
       document.getElementById("completedCorrect").textContent = `${correctCount} de ${activeQuestionsSnapshot.length} correctas`;
-      document.getElementById("completedSyncNote").textContent = currentRemoteSynced
-        ? "Tus respuestas y nota quedaron guardadas en el servidor."
-        : "Respuestas registradas localmente (verifica tu conexión).";
+      updateCompletedSyncUI();
       showView("completed");
     }
+
+    document.getElementById("retrySyncBtn").onclick = async () => {
+      const retryBtn = document.getElementById("retrySyncBtn");
+      retryBtn.disabled = true;
+      retryBtn.textContent = "Guardando en servidor...";
+      await syncSubmissionToServer(true);
+      retryBtn.textContent = "Reintentar guardar en servidor";
+      retryBtn.disabled = false;
+    };
 
     async function handleTimeUp() {
       if (quizEndedByTimeout) return;
@@ -2069,12 +2154,14 @@
       pinErr.classList.add("hidden");
       updateAuthUI();
       if (currentUser) fetchAdminSubmissionsViaRest(currentUser);
+      startAdminAutoRefresh();
       renderAdminDashboard();
       renderQuestionsAdmin();
       showView("adminDash");
     };
 
     document.getElementById("adminCloseBtn").onclick = () => {
+      stopAdminAutoRefresh();
       returnToEntryView();
     };
 
@@ -2143,9 +2230,11 @@
       if (list.length === 0) {
         const empty = document.createElement("p");
         empty.style.color = "var(--muted)";
-        empty.textContent = isGlobalAdminUser(currentUser)
-          ? "Aún no hay evaluaciones registradas en el servidor."
-          : `Conecta tu cuenta docente (${ADMIN_EMAIL}) arriba para ver las evaluaciones guardadas en el servidor.`;
+        empty.textContent = adminSubmissionsLoading
+          ? "Cargando evaluaciones del servidor..."
+          : isGlobalAdminUser(currentUser)
+            ? "Aún no hay evaluaciones registradas en el servidor."
+            : `Conecta tu cuenta docente (${ADMIN_EMAIL}) arriba para ver todas las evaluaciones guardadas en el servidor.`;
         container.appendChild(empty);
         return;
       }

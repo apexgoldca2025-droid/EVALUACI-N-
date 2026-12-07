@@ -57,6 +57,8 @@ data class QuizUiState(
     val remainingSeconds: Int = 0,
     val showTimeUpNotice: Boolean = false,
     val endedByTimeout: Boolean = false,
+    val isServerSynced: Boolean = true,
+    val isRetryingSync: Boolean = false,
     val selectedSubmissionId: String? = null,
     val isAdminUnlocked: Boolean = false,
     val pinError: String? = null,
@@ -262,11 +264,33 @@ class QuizViewModel(
         }
         if (submissionId != null) {
             viewModelScope.launch {
-                repository.recordAnswer(
+                val res = repository.recordAnswer(
                     submissionId = submissionId,
                     answers = state.recordedAnswers,
                     totalQuestions = state.activeQuizQuestions.size,
                     isFinal = true
+                )
+                _uiState.update { it.copy(isServerSynced = res.isSuccess) }
+            }
+        }
+    }
+
+    fun retrySaveCompletedQuiz() {
+        val state = _uiState.value
+        val submissionId = state.activeSubmissionId ?: return
+        if (state.isRetryingSync) return
+        _uiState.update { it.copy(isRetryingSync = true) }
+        viewModelScope.launch {
+            val res = repository.recordAnswer(
+                submissionId = submissionId,
+                answers = state.recordedAnswers,
+                totalQuestions = state.activeQuizQuestions.size,
+                isFinal = true
+            )
+            _uiState.update {
+                it.copy(
+                    isRetryingSync = false,
+                    isServerSynced = res.isSuccess
                 )
             }
         }
@@ -319,7 +343,7 @@ class QuizViewModel(
 
         viewModelScope.launch {
             // Live grade sync to Firestore immediately after each selection
-            repository.recordAnswer(
+            val res = repository.recordAnswer(
                 submissionId = submissionId,
                 answers = updatedAnswers,
                 totalQuestions = state.activeQuizQuestions.size,
@@ -334,13 +358,15 @@ class QuizViewModel(
                     latest.copy(
                         route = AppRoute.QuizCompleted,
                         selectedOptionIndex = null,
-                        isTransitioning = false
+                        isTransitioning = false,
+                        isServerSynced = res.isSuccess
                     )
                 } else {
                     latest.copy(
                         currentQuestionIndex = latest.currentQuestionIndex + 1,
                         selectedOptionIndex = null,
-                        isTransitioning = false
+                        isTransitioning = false,
+                        isServerSynced = res.isSuccess
                     )
                 }
             }

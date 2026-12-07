@@ -138,6 +138,9 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
                     totalQuestions = uiState.activeQuizQuestions.size,
                     gradeScore = uiState.liveGradeScore,
                     endedByTimeout = uiState.endedByTimeout,
+                    isServerSynced = uiState.isServerSynced,
+                    isRetryingSync = uiState.isRetryingSync,
+                    onRetrySync = viewModel::retrySaveCompletedQuiz,
                     onFinishForNextStudent = viewModel::startNewStudentSession
                 )
             }
@@ -150,6 +153,9 @@ private fun AuthenticatedQuizRoot(currentUserId: String) {
                 totalQuestions = uiState.activeQuizQuestions.size,
                 gradeScore = uiState.liveGradeScore,
                 endedByTimeout = uiState.endedByTimeout,
+                isServerSynced = uiState.isServerSynced,
+                isRetryingSync = uiState.isRetryingSync,
+                onRetrySync = viewModel::retrySaveCompletedQuiz,
                 onFinishForNextStudent = viewModel::startNewStudentSession
             )
         }

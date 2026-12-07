@@ -286,6 +286,7 @@ fun AdminDashboardScreen(
                 if (selectedTab == 0) {
                     SubmissionsTab(
                         submissionsState = submissionsState,
+                        isGlobalAdmin = isGlobalAdmin,
                         searchQuery = searchQuery,
                         onSearchChanged = { searchQuery = it },
                         activeFilter = activeFilter,
@@ -311,6 +312,7 @@ fun AdminDashboardScreen(
 @Composable
 private fun SubmissionsTab(
     submissionsState: UiState<List<QuizSubmission>>,
+    isGlobalAdmin: Boolean,
     searchQuery: String,
     onSearchChanged: (String) -> Unit,
     activeFilter: SubmissionFilter,
@@ -365,6 +367,25 @@ private fun SubmissionsTab(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (!isGlobalAdmin) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Para ver automáticamente las respuestas de todos los estudiantes que entren desde cualquier enlace, inicia sesión con Google usando belandrialfredo@gmail.com.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
